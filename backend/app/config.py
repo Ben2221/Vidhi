@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     platform_admins: str = ""
 
     cors_origins: str = "http://localhost:3000"
+    # Public base URL of this API, used to build calendar subscription links.
+    public_api_url: str = "http://localhost:8000/api"
 
     max_upload_mb: int = 50
     # Run ingestion in-process after upload. Set false and run `python -m app.worker` separately.

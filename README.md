@@ -32,7 +32,9 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Court diary per matter: hearings, deadlines and tasks; recording a hearing's outcome closes it, adds it to the chronology and diaries the next date | Done |
 | Next dates read from orders ("List for arguments on …", "adjourned to …", "NDOH"), each a suggestion with its source page until a lawyer approves it | Done |
 | Deadline calculator: written statement (CPC and commercial), first appeals, review, s. 34 arbitration petitions, SLPs, cheque-dishonour notice and complaint; shows each step, outer limits, s. 12(2) exclusions and weekend warnings | Done |
-| Today board across all matters you can open (today, outcome not recorded, overdue, coming up, dates to review) and a calendar (.ics) download | Done |
+| Today board across all matters you can open (today, outcome not recorded, overdue, coming up, dates to review), flagging dates on which the court is closed | Done |
+| Court holiday list per chambers (admin-managed, CSV import, per court or all courts); the calculator applies Limitation Act s. 4 and gives the reopening date | Done |
+| Calendar: one-off .ics download, or a private subscription link per user for Google Calendar / Outlook. The link shows case numbers only unless the user chooses full detail; only its hash is stored; a new link or a password change revokes it | Done |
 | Administration: audit log, failed-ingestion view with retry, usage stats, team management | Done |
 | Evaluation benchmark: retrieval recall@k, fabricated-citation and "not found" gates, run in CI | Done (sample set; needs a lawyer-reviewed set) |
 | Account security: login throttling, password change that signs out other sessions, immediate effect of suspension | Done |
@@ -143,7 +145,7 @@ Set `VIDHI_STORAGE_BACKEND=s3` and `VIDHI_S3_BUCKET`, plus optionally `VIDHI_S3_
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 53 tests, no network
+cd backend && pytest -q          # 55 tests, no network
 VIDHI_TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/vidhi_test pytest -q   # same suite on PostgreSQL (wipes that database)
 cd frontend && npm run typecheck && npm run build
 ```
@@ -182,7 +184,8 @@ In offline mode, a passage counts as evidence only if it contains enough of the 
 - Run behind TLS. Use SSE-KMS keys for the bucket and enable bucket versioning and object lock if your retention policy requires it.
 - Store `VIDHI_JWT_SECRET` in a secrets manager. Consider OIDC/SSO and refresh tokens with short-lived access tokens.
 - Move ingestion to a managed queue (Celery, SQS or similar) with a dead-letter queue. Add malware scanning to uploads. (Documents left in `processing` by a crashed worker are already requeued after `VIDHI_INGESTION_STALE_MINUTES`, default 30.)
-- The deadline calculator covers a short list of common periods and knows weekends, not court holidays. Add a court holiday calendar and have a practitioner check each rule before relying on it. The calendar is a download, not a subscription feed; a per-user secret feed URL would keep phones in sync.
+- The deadline calculator covers a short list of common periods. Have a practitioner check each rule, and load each court's published holiday list (Administration, Court holidays) before relying on it; without one only Sundays count as closed, and every result says so.
+- Calendar subscription links carry their secret in the URL, so keep them out of access logs: strip or mask the path of `/api/calendar/feed/` in the reverse proxy's logs, and serve the API over HTTPS (`VIDHI_PUBLIC_API_URL`).
 - Case review reads up to about 100k tokens of case file per run. Larger matters are reviewed in part, and the skipped documents are named in the result. Splitting reviews across very large files is future work.
 - Login throttling is per process. With several API instances, back it with Redis. Account-level throttling can also be used to lock a known user out for 15 minutes, so watch for that in audit logs (`auth.login` with outcome `throttled`).
 - Build the lawyer-reviewed benchmark (section 9 of the roadmap) and run it after every model, prompt, parser or index change.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import CalendarFeed from "@/components/CalendarFeed";
 import { useMe } from "@/components/Shell";
 import { api, setToken } from "@/lib/api";
 
@@ -33,7 +34,7 @@ export default function AccountPage() {
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
   return (
-    <div className="stack" style={{ maxWidth: 480 }}>
+    <div className="stack" style={{ maxWidth: 560 }}>
       <h1>Account</h1>
       <div className="panel small">
         <div>{me?.name}</div>
@@ -59,6 +60,7 @@ export default function AccountPage() {
           <button disabled={busy}>Change password</button>
         </div>
       </form>
+      <CalendarFeed />
     </div>
   );
 }

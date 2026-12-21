@@ -315,6 +315,7 @@ function DeadlineCalculator({ matterId, onCreated }: { matterId: string; onCreat
           <div style={{ fontSize: 16 }}>
             Due <strong>{result.due_date}</strong>
             {result.outer_date && <span className="muted"> · outer limit {result.outer_date}</span>}
+            {result.reopens_on && <div className="small">Court closed that day. Filing on {result.reopens_on}, when it reopens, is in time (Limitation Act s. 4).</div>}
           </div>
           <ol className="small" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
             {result.steps.map((s, i) => (

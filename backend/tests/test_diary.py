@@ -52,11 +52,24 @@ def test_arbitration_and_cheque_periods():
     assert c.due_date == date(2024, 2, 17)
 
 
-def test_weekend_due_date_is_flagged():
-    c = compute("appeal_other_court", date(2024, 1, 7))  # due Tue 6 Feb: no warning
-    assert not c.warnings
-    c = compute("appeal_other_court", date(2024, 1, 4))  # due Sat 3 Feb
-    assert c.due_date.weekday() == 5 and "s. 4" in c.warnings[0]
+def test_weekend_and_holidays():
+    c = compute("appeal_other_court", date(2024, 1, 7))  # due Tue 6 Feb
+    assert c.reopens_on is None and not any("Saturday" in w or "is closed" in w for w in c.warnings)
+    c = compute("appeal_other_court", date(2024, 1, 4))  # due Sat 3 Feb: open unless listed
+    assert c.reopens_on is None and any("Saturday" in w for w in c.warnings)
+    c = compute("appeal_other_court", date(2024, 1, 5))  # due Sun 4 Feb: s. 4 moves filing to Monday
+    assert c.due_date == date(2024, 2, 4) and c.reopens_on == date(2024, 2, 5)
+    assert any("No court holidays are on file" in w for w in c.warnings)
+
+    holidays = {date(2024, 2, 5): "Holiday A", date(2024, 2, 6): "Holiday B"}
+    closed = lambda d: holidays.get(d) or ("Sunday" if d.weekday() == 6 else None)  # noqa: E731
+    c = compute("appeal_other_court", date(2024, 1, 5), closed=closed, holidays_known=True)
+    assert c.reopens_on == date(2024, 2, 7)
+    assert "Holiday" not in " ".join(c.warnings) and not any("No court holidays" in w for w in c.warnings)
+
+    # Section 4 does not help periods outside the Limitation Act.
+    c = compute("written_statement", date(2024, 1, 5), closed=closed, holidays_known=True)  # due Sun 4 Feb
+    assert c.reopens_on is None and any("does not extend" in w for w in c.warnings)
 
 
 def test_unknown_rule_rejected():
@@ -206,3 +219,64 @@ def test_board_due_today_group(register):
     t = api.post(f"/api/matters/{m['id']}/tasks", json={"kind": "hearing", "title": "Arguments", "due_date": "2030-01-10"}).json()
     b = api.get("/api/board?on=2030-01-10").json()
     assert b["today"] == "2030-01-10" and [x["id"] for x in b["due_today"]] == [t["id"]]
+
+
+def test_court_holidays_drive_calculator_and_board(register, client):
+    owner = register()
+    m = owner.post("/api/matters", json={"title": "Holiday matter", "court": "Delhi High Court"}).json()
+    other = owner.post("/api/matters", json={"title": "Other court", "court": "Bombay High Court"}).json()
+
+    r = owner.post("/api/court-holidays/import", json={"csv": "date,description,court\n"
+                                                              "05.02.2024,Founders Day,Delhi High Court\n"
+                                                              "2024-02-06,Bar holiday\n"
+                                                              "2024-02-06,Bar holiday\n"
+                                                              "31.02.2024,Bad date\n"
+                                                              "2024-03-01,\n"})
+    assert r.status_code == 200, r.text
+    assert r.json()["added"] == 2 and r.json()["skipped_duplicates"] == 1 and len(r.json()["errors"]) == 2
+    assert [h["holiday_date"] for h in owner.get("/api/court-holidays?year=2024").json()] == ["2024-02-05", "2024-02-06"]
+
+    res = owner.post(f"/api/matters/{m['id']}/deadlines", json={"rule": "appeal_other_court", "trigger_date": "2024-01-05"}).json()
+    assert res["due_date"] == "2024-02-04" and res["reopens_on"] == "2024-02-07"
+    res2 = owner.post(f"/api/matters/{other['id']}/deadlines", json={"rule": "appeal_other_court", "trigger_date": "2024-01-05"}).json()
+    assert res2["reopens_on"] == "2024-02-05"  # Founders Day is a Delhi High Court holiday only
+
+    owner.post(f"/api/matters/{m['id']}/tasks", json={"kind": "hearing", "title": "Arguments", "due_date": "2024-02-05"})
+    up = owner.get("/api/board?on=2024-02-01").json()["upcoming"]
+    assert up[0]["closed_note"] == "Founders Day"
+
+    owner.post("/api/team/members", json={"email": "staff@chambers-a.in", "name": "Staff", "role": "staff", "password": "staff-password-1"})
+    from tests.conftest import Api
+    staff = Api(client, client.post("/api/auth/login", json={"email": "staff@chambers-a.in", "password": "staff-password-1"}).json()["access_token"])
+    assert staff.post("/api/court-holidays", json={"holiday_date": "2024-04-01", "description": "x"}).status_code == 403
+    assert len(staff.get("/api/court-holidays").json()) == 2
+    hid = owner.get("/api/court-holidays").json()[0]["id"]
+    assert owner.post("/api/court-holidays", json={"holiday_date": "2024-02-05", "description": "dup", "court": "Delhi High Court"}).status_code == 409
+    owner.delete(f"/api/court-holidays/{hid}")
+    assert len(owner.get("/api/court-holidays").json()) == 1
+    assert register("owner@chambers-b.in", "Chambers B").get("/api/court-holidays").json() == []
+
+
+def test_calendar_subscription_feed(register, client):
+    owner = register()
+    m = owner.post("/api/matters", json={"title": "Sharma v. Secret Client", "case_number": "CS 9/2026"}).json()
+    soon = (date.today() + timedelta(days=5)).isoformat()
+    owner.post(f"/api/matters/{m['id']}/tasks", json={"kind": "hearing", "title": "Cross-examination of Mr Sharma",
+                                                       "due_date": soon, "notes": "private note"})
+    assert owner.get("/api/calendar/feed").json()["active"] is False
+
+    url = owner.post("/api/calendar/feed", json={}).json()["url"]
+    path = url[url.index("/api/"):]
+    r = client.get(path)  # no Authorization header: calendar apps cannot send one
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/calendar")
+    assert "Hearing: CS 9/2026" in r.text
+    assert "Sharma" not in r.text and "private note" not in r.text  # minimal by default
+
+    full = owner.post("/api/calendar/feed", json={"detail": "full"}).json()["url"]
+    assert client.get(path).status_code == 404  # issuing a new link revokes the old one
+    fpath = full[full.index("/api/"):]
+    assert "Cross-examination of Mr Sharma" in client.get(fpath).text
+
+    assert client.get("/api/calendar/feed/not-a-real-token.ics").status_code == 404
+    owner.post("/api/auth/password", json={"current_password": "correct-horse-1", "new_password": "new-horse-battery-2"})
+    assert client.get(fpath).status_code == 404  # password change revokes feeds

@@ -218,7 +218,7 @@ export type Task = {
   completed_at: string | null;
 };
 
-export type BoardItem = Task & { matter_title: string; case_number: string | null; court: string | null };
+export type BoardItem = Task & { matter_title: string; case_number: string | null; court: string | null; closed_note: string | null };
 
 export type Board = {
   today: string;
@@ -240,6 +240,7 @@ export type DeadlineResult = {
   excluded_days: number;
   due_date: string;
   outer_date: string | null;
+  reopens_on: string | null;
   steps: string[];
   warnings: string[];
   disclaimer: string;

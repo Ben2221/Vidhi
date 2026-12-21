@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import calendar
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
@@ -84,6 +85,13 @@ def _apply(d: date, s: Step) -> date:
     return d + timedelta(days=s.n) if s.unit == "days" else add_months(d, s.n)
 
 
+Closed = Callable[[date], "str | None"]  # returns why the court is closed that day, or None if open
+
+
+def sundays_only(d: date) -> str | None:
+    return "Sunday" if d.weekday() == 6 else None
+
+
 @dataclass
 class Computation:
     rule: Rule
@@ -91,6 +99,7 @@ class Computation:
     excluded_days: int
     due_date: date
     outer_date: date | None
+    reopens_on: date | None = None  # s. 4: the day the court reopens, when the period ends on a closed day
     lines: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -98,31 +107,35 @@ class Computation:
         return "\n".join([*self.lines, *(f"Check: {w}" for w in self.warnings), DISCLAIMER])
 
     def as_dict(self) -> dict:
+        iso = lambda d: d.isoformat() if d else None  # noqa: E731
         return {
             "rule": self.rule.key, "label": self.rule.label, "authority": self.rule.authority,
-            "trigger_date": self.trigger_date.isoformat(), "excluded_days": self.excluded_days,
-            "due_date": self.due_date.isoformat(), "outer_date": self.outer_date.isoformat() if self.outer_date else None,
+            "trigger_date": iso(self.trigger_date), "excluded_days": self.excluded_days,
+            "due_date": iso(self.due_date), "outer_date": iso(self.outer_date), "reopens_on": iso(self.reopens_on),
             "steps": self.lines, "warnings": self.warnings, "disclaimer": DISCLAIMER,
         }
 
 
-def _weekend_warning(d: date, what: str, rule: Rule) -> str | None:
-    if d.weekday() < 5:
-        return None
-    day = d.strftime("%A")
-    if rule.limitation_act:
-        return (f"{what} ({d.isoformat()}) is a {day}. If the court is closed that day, filing on the day it reopens "
-                "is in time (Limitation Act, s. 4). Do not plan on that: file earlier.")
-    return f"{what} ({d.isoformat()}) is a {day}. Check whether the court or registry is open; plan to file earlier."
+def next_open_day(d: date, closed: Closed, limit: int = 90) -> date:
+    for _ in range(limit):
+        d += timedelta(days=1)
+        if not closed(d):
+            return d
+    raise ValueError("No open court day found within 90 days; check the holiday list")
 
 
-def compute(rule_key: str, trigger: date, excluded_days: int = 0) -> Computation:
-    """Work out a deadline. The start day itself is excluded (Limitation Act s. 12(1) / General Clauses Act s. 9)."""
+def compute(rule_key: str, trigger: date, excluded_days: int = 0, closed: Closed | None = None,
+            holidays_known: bool = False) -> Computation:
+    """Work out a deadline. The start day itself is excluded (Limitation Act s. 12(1) / General Clauses Act s. 9).
+
+    `closed` says which days the court is shut (Sundays and the chambers' holiday list for that court).
+    """
     rule = RULES_BY_KEY.get(rule_key)
     if rule is None:
         raise KeyError(rule_key)
     if excluded_days < 0:
         raise ValueError("excluded_days cannot be negative")
+    closed = closed or sundays_only
     lines = [f"{rule.label}: {rule.authority}.", f"Start: {rule.trigger}, {trigger.isoformat()} (that day is not counted)."]
     d = trigger
     for s in rule.steps:
@@ -138,16 +151,31 @@ def compute(rule_key: str, trigger: date, excluded_days: int = 0) -> Computation
             warnings.append("Excluded days were not added: this period is not prescribed by the Limitation Act, "
                             "so s. 12 does not apply to it.")
     lines.append(f"Due: {d.isoformat()} ({d.strftime('%A')}).")
+
+    reopens = None
+    reason = closed(d)
+    if reason and rule.limitation_act:
+        reopens = next_open_day(d, closed)
+        lines.append(f"The court is closed on {d.isoformat()} ({reason}). Under s. 4 of the Limitation Act, filing on "
+                     f"the day it reopens, {reopens.isoformat()} ({reopens.strftime('%A')}), is in time.")
+        warnings.append(f"Do not plan on s. 4: aim to file on or before the last working day before {d.isoformat()}.")
+    elif reason:
+        warnings.append(f"The court is closed on the due date {d.isoformat()} ({reason}). Section 4 of the Limitation Act "
+                        "does not extend this period: file before it.")
+    elif d.weekday() == 5:
+        warnings.append(f"The due date {d.isoformat()} is a Saturday. Check whether the court and registry sit that day.")
+
     outer = None
     if rule.outer:
         outer = _apply(d, rule.outer)
         lines.append(f"Outer limit ({rule.outer.label}): {outer.isoformat()}. {rule.outer_note}")
+        if r := closed(outer):
+            warnings.append(f"The outer limit {outer.isoformat()} falls on a closed day ({r}). It is not extended: act before it.")
     if rule.note:
         lines.append(rule.note)
-    for w in (_weekend_warning(d, "The due date", rule),):
-        if w:
-            warnings.append(w)
-    return Computation(rule, trigger, excluded_days, d, outer, lines, warnings)
+    if not holidays_known:
+        warnings.append("No court holidays are on file for this court, so only Sundays were treated as closed.")
+    return Computation(rule, trigger, excluded_days, d, outer, reopens, lines, warnings)
 
 
 # --- Next hearing dates in orders ----------------------------------------------------------

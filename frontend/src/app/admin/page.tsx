@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import CourtHolidays from "@/components/CourtHolidays";
 import { useMe } from "@/components/Shell";
 import { api, type Doc } from "@/lib/api";
 
@@ -10,7 +11,7 @@ type AuditRow = { id: string; actor_id: string | null; action: string; resource_
 type LegalSource = { id: string; name: string; canonical_url: string | null; access_method: string; terms_review_date: string | null; terms_reviewed_by: string | null; commercial_use: string; redistribution: string; attribution: string | null; notes: string | null };
 type Stats = { matters: number; documents: number; documents_failed: number; pages_low_confidence: number; ai_runs: Record<string, { count: number; total_latency_ms: number }>; ai_feedback: Record<string, number> };
 
-const TABS = ["Overview", "Team", "Ingestion jobs", "Audit log", "Legal corpus"] as const;
+const TABS = ["Overview", "Team", "Court holidays", "Ingestion jobs", "Audit log", "Legal corpus"] as const;
 
 export default function AdminPage() {
   const me = useMe();
@@ -28,6 +29,7 @@ export default function AdminPage() {
       </div>
       {tab === "Overview" && <Overview />}
       {tab === "Team" && <Team />}
+      {tab === "Court holidays" && <CourtHolidays />}
       {tab === "Ingestion jobs" && <Ingestion />}
       {tab === "Audit log" && <Audit />}
       {tab === "Legal corpus" && <Corpus canEdit={!!me?.is_platform_admin} />}

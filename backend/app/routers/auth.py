@@ -74,6 +74,9 @@ def change_password(body: PasswordChangeIn, ctx: Ctx = Depends(get_ctx), db: Ses
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "New password must differ from the current one")
     user.password_hash = hash_password(body.new_password)
     user.token_version += 1
+    # Calendar subscription links are credentials too.
+    for ms in db.scalars(select(Membership).where(Membership.user_id == user.id)):
+        ms.calendar_token_hash = ms.calendar_token_created_at = None
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="auth.password.change", resource_type="user",
                  resource_id=ctx.user_id)
     return TokenOut(access_token=create_token(user.id, ctx.tenant_id, user.token_version))

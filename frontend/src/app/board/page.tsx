@@ -64,7 +64,10 @@ export default function BoardPage() {
               <tbody>
                 {board[s.key].map((it: BoardItem) => (
                   <tr key={it.id}>
-                    <td style={{ width: 150 }}>{fmt(it.due_date)}</td>
+                    <td style={{ width: 150 }}>
+                      {fmt(it.due_date)}
+                      {it.closed_note && <div><span className="badge bad">court closed: {it.closed_note}</span></div>}
+                    </td>
                     <td style={{ width: 90 }}>
                       <span className={`badge ${it.kind === "deadline" ? "bad" : it.kind === "task" ? "ok" : ""}`}>{it.kind}</span>
                     </td>

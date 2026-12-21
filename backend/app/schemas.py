@@ -300,6 +300,30 @@ class DeadlineIn(BaseModel):
     _trig = field_validator("trigger_date")(classmethod(lambda cls, v: _iso_or_none(v)))
 
 
+class HolidayIn(BaseModel):
+    holiday_date: str
+    description: str = Field(min_length=1, max_length=200)
+    court: str = Field(default="", max_length=200)
+
+    _d = field_validator("holiday_date")(classmethod(lambda cls, v: _iso_or_none(v)))
+
+
+class HolidayImportIn(BaseModel):
+    csv: str = Field(min_length=1, max_length=200_000)
+    court: str = Field(default="", max_length=200)
+
+
+class HolidayOut(ORM):
+    id: str
+    court: str
+    holiday_date: str
+    description: str
+
+
+class CalendarFeedIn(BaseModel):
+    detail: Literal["minimal", "full"] = "minimal"
+
+
 # --- research / drafts ---
 class ResearchIn(BaseModel):
     question: str = Field(min_length=3, max_length=4000)

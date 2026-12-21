@@ -63,6 +63,10 @@ class Membership(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20), default="advocate")
     status: Mapped[str] = mapped_column(String(20), default="active")
+    # Calendar subscription: only a hash of the secret feed token is stored.
+    calendar_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    calendar_detail: Mapped[str] = mapped_column(String(10), default="minimal")  # minimal | full
+    calendar_token_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user: Mapped[User] = relationship()
 
 
@@ -185,6 +189,19 @@ class Task(TimestampMixin, Base):
     basis: Mapped[str | None] = mapped_column(Text)  # how a computed deadline was worked out
     outcome: Mapped[str | None] = mapped_column(Text)  # what happened at a hearing
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CourtHoliday(TimestampMixin, Base):
+    """A day a court is closed. court == "" means every court the chambers appears in."""
+
+    __tablename__ = "court_holidays"
+    __table_args__ = (UniqueConstraint("tenant_id", "court", "holiday_date"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    court: Mapped[str] = mapped_column(String(200), default="")
+    holiday_date: Mapped[str] = mapped_column(String(10), index=True)
+    description: Mapped[str] = mapped_column(String(200))
+    created_by: Mapped[str] = mapped_column(String(32))
 
 
 # --- AI outputs & drafts ----------------------------------------------------------------
