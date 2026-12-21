@@ -168,13 +168,23 @@ class Task(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(10), default="task")  # task | hearing
+    kind: Mapped[str] = mapped_column(String(10), default="task")  # task | hearing | deadline
     title: Mapped[str] = mapped_column(String(300))
     due_date: Mapped[str | None] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(12), default="open")  # open | done
     owner_id: Mapped[str | None] = mapped_column(String(32))
     notes: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str] = mapped_column(String(32))
+    # Where the date came from. Anything not entered by a person starts as "suggested" and
+    # stays off the board and calendar until a lawyer approves it.
+    origin: Mapped[str] = mapped_column(String(12), default="manual")  # manual | order_scan | calculator
+    review_status: Mapped[str] = mapped_column(String(12), default="approved")  # suggested | approved | rejected
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    source_quote: Mapped[str | None] = mapped_column(Text)
+    basis: Mapped[str | None] = mapped_column(Text)  # how a computed deadline was worked out
+    outcome: Mapped[str | None] = mapped_column(Text)  # what happened at a hearing
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # --- AI outputs & drafts ----------------------------------------------------------------

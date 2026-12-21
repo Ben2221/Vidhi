@@ -233,12 +233,22 @@ class CaseReviewIn(BaseModel):
 
 
 # --- tasks ---
+def _iso_or_none(v: str | None) -> str | None:
+    if v:
+        from datetime import date
+
+        date.fromisoformat(v)
+    return v or None
+
+
 class TaskIn(BaseModel):
-    kind: Literal["task", "hearing"] = "task"
+    kind: Literal["task", "hearing", "deadline"] = "task"
     title: str = Field(min_length=1, max_length=300)
     due_date: str | None = None
     owner_id: str | None = None
     notes: str | None = None
+
+    _due = field_validator("due_date")(classmethod(lambda cls, v: _iso_or_none(v)))
 
 
 class TaskPatch(BaseModel):
@@ -247,6 +257,9 @@ class TaskPatch(BaseModel):
     status: Literal["open", "done"] | None = None
     owner_id: str | None = None
     notes: str | None = None
+    review_status: Literal["approved", "rejected"] | None = None
+
+    _due = field_validator("due_date")(classmethod(lambda cls, v: _iso_or_none(v)))
 
 
 class TaskOut(ORM):
@@ -258,7 +271,33 @@ class TaskOut(ORM):
     status: str
     owner_id: str | None
     notes: str | None
+    origin: str
+    review_status: str
+    document_id: str | None
+    page_number: int | None
+    source_quote: str | None
+    basis: str | None
+    outcome: str | None
+    completed_at: datetime | None
     created_at: datetime
+
+
+class HearingOutcomeIn(BaseModel):
+    outcome: str = Field(min_length=1, max_length=4000)
+    next_date: str | None = None
+    next_purpose: str | None = Field(default=None, max_length=200)
+
+    _next = field_validator("next_date")(classmethod(lambda cls, v: _iso_or_none(v)))
+
+
+class DeadlineIn(BaseModel):
+    rule: str
+    trigger_date: str
+    excluded_days: int = Field(default=0, ge=0, le=3650)
+    title: str | None = Field(default=None, max_length=300)
+    create: bool = False
+
+    _trig = field_validator("trigger_date")(classmethod(lambda cls, v: _iso_or_none(v)))
 
 
 # --- research / drafts ---

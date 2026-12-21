@@ -35,6 +35,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           VIDHI<span>.</span>
         </Link>
         <nav>
+          <Link href="/board">Today</Link>
           <Link href="/matters">Matters</Link>
           <Link href="/research">Legal research</Link>
           <Link href="/drafts">Drafts</Link>

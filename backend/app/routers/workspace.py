@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -148,9 +150,12 @@ def run_case_review(matter_id: str, body: CaseReviewIn, ctx: Ctx = Depends(get_c
 
 
 @router.get("/matters/{matter_id}/tasks", response_model=list[TaskOut])
-def list_tasks(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+def list_tasks(matter_id: str, include_rejected: bool = False, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id)
-    tasks = db.scalars(select(Task).where(Task.matter_id == m.id, Task.tenant_id == ctx.tenant_id)).all()
+    stmt = select(Task).where(Task.matter_id == m.id, Task.tenant_id == ctx.tenant_id)
+    if not include_rejected:
+        stmt = stmt.where(Task.review_status != "rejected")
+    tasks = db.scalars(stmt).all()
     return sorted(tasks, key=lambda t: (t.status == "done", t.due_date is None, t.due_date or ""))
 
 
@@ -169,7 +174,10 @@ def update_task(matter_id: str, task_id: str, body: TaskPatch, ctx: Ctx = Depend
     t = db.scalar(select(Task).where(Task.id == task_id, Task.matter_id == m.id))
     if t is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    if "status" in changes and changes["status"] != t.status:
+        t.completed_at = datetime.now(timezone.utc) if changes["status"] == "done" else None
+    for k, v in changes.items():
         setattr(t, k, v)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="task.update", resource_type="task", resource_id=t.id)
     return t

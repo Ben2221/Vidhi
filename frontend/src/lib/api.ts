@@ -54,7 +54,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   return (await res.json()) as T;
 }
 
-/** Download an authenticated binary (original document, export zip). */
+/** Download an authenticated binary (original document, export zip, calendar). */
 export async function download(path: string, filename: string, open = false) {
   const res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${getToken() ?? ""}` } });
   if (!res.ok) throw new ApiError(res.status, `Download failed (${res.status})`);
@@ -202,11 +202,48 @@ export type MatterEvent = {
 
 export type Task = {
   id: string;
-  kind: string;
+  matter_id: string;
+  kind: "task" | "hearing" | "deadline";
   title: string;
   due_date: string | null;
   status: string;
   notes: string | null;
+  origin: "manual" | "order_scan" | "calculator";
+  review_status: "suggested" | "approved" | "rejected";
+  document_id: string | null;
+  page_number: number | null;
+  source_quote: string | null;
+  basis: string | null;
+  outcome: string | null;
+  completed_at: string | null;
+};
+
+export type BoardItem = Task & { matter_title: string; case_number: string | null; court: string | null };
+
+export type Board = {
+  today: string;
+  horizon: string;
+  awaiting_outcome: BoardItem[];
+  overdue: BoardItem[];
+  due_today: BoardItem[];
+  upcoming: BoardItem[];
+  to_review: BoardItem[];
+};
+
+export type LimitationRule = { key: string; label: string; authority: string; trigger: string; limitation_act: boolean; note: string | null };
+
+export type DeadlineResult = {
+  rule: string;
+  label: string;
+  authority: string;
+  trigger_date: string;
+  excluded_days: number;
+  due_date: string;
+  outer_date: string | null;
+  steps: string[];
+  warnings: string[];
+  disclaimer: string;
+  task?: Task;
 };
 
 export type Draft = {

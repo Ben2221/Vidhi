@@ -1,0 +1,87 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api, ApiError, download, type Board, type BoardItem } from "@/lib/api";
+
+const SECTIONS: { key: keyof Pick<Board, "due_today" | "awaiting_outcome" | "overdue" | "upcoming" | "to_review">; title: string; hint: string; tone: string }[] = [
+  { key: "due_today", title: "Today", hint: "Hearings, deadlines and tasks dated today.", tone: "" },
+  { key: "awaiting_outcome", title: "Outcome not recorded", hint: "Hearing dates that have passed. Record what happened and the next date.", tone: "warn" },
+  { key: "overdue", title: "Overdue", hint: "Deadlines and tasks past their date and still open.", tone: "bad" },
+  { key: "upcoming", title: "Coming up", hint: "", tone: "" },
+  { key: "to_review", title: "Dates to review", hint: "Read from orders. Not in the diary or calendar until a lawyer approves them.", tone: "warn" },
+];
+
+function fmt(d: string | null) {
+  if (!d) return "-";
+  return new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+export default function BoardPage() {
+  const [days, setDays] = useState(14);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<Board>(`/board?days=${days}`).then(setBoard).catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
+  }, [days]);
+
+  const empty = board && SECTIONS.every((s) => board[s.key].length === 0);
+
+  return (
+    <div className="stack">
+      <div className="row">
+        <div className="grow">
+          <h1>Today</h1>
+          <div className="muted">{board ? fmt(board.today) : ""} · every matter you can open</div>
+        </div>
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={{ width: 160 }}>
+          <option value={7}>Next 7 days</option>
+          <option value={14}>Next 14 days</option>
+          <option value={30}>Next 30 days</option>
+          <option value={90}>Next 90 days</option>
+        </select>
+        <button className="secondary" onClick={() => download("/calendar.ics?days=180", "vidhi-diary.ics").catch((e) => setError(String(e)))}>
+          Download calendar (.ics)
+        </button>
+      </div>
+      <div className="disclaimer">
+        The calendar file holds approved dates for the next six months. Import it into Outlook or Google Calendar; download again after changes.
+      </div>
+      {error && <div className="error">{error}</div>}
+      {!board && !error && <div className="muted">Loading…</div>}
+      {empty && <div className="panel muted">Nothing due in this period. Add hearings and deadlines from a matter&apos;s Diary tab.</div>}
+      {board &&
+        SECTIONS.filter((s) => board[s.key].length > 0).map((s) => (
+          <div key={s.key} className="panel" style={{ padding: 0 }}>
+            <div style={{ padding: "12px 16px 0" }}>
+              <h3 style={{ margin: 0 }}>
+                {s.title} {s.tone && <span className={`badge ${s.tone}`}>{board[s.key].length}</span>}
+              </h3>
+              {s.hint && <div className="small muted">{s.hint}</div>}
+            </div>
+            <table>
+              <tbody>
+                {board[s.key].map((it: BoardItem) => (
+                  <tr key={it.id}>
+                    <td style={{ width: 150 }}>{fmt(it.due_date)}</td>
+                    <td style={{ width: 90 }}>
+                      <span className={`badge ${it.kind === "deadline" ? "bad" : it.kind === "task" ? "ok" : ""}`}>{it.kind}</span>
+                    </td>
+                    <td>
+                      {it.title}
+                      {it.source_quote && <div className="quote">{it.source_quote}</div>}
+                    </td>
+                    <td>
+                      <Link href={`/matters/${it.matter_id}?tab=Diary`}>{it.matter_title}</Link>
+                      <div className="small muted">{[it.case_number, it.court].filter(Boolean).join(" · ")}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+    </div>
+  );
+}
