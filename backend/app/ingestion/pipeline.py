@@ -38,7 +38,7 @@ def _claim(db, document_id: str) -> bool:
     res = db.execute(
         update(Document)
         .where(Document.id == document_id, Document.status == "queued")
-        .values(status="processing", attempts=Document.attempts + 1, error=None)
+        .values(status="processing", attempts=Document.attempts + 1, error=None, claimed_at=utcnow())
     )
     db.commit()
     return res.rowcount == 1
@@ -118,8 +118,36 @@ def _run_with_retries(document_id: str) -> None:
             db.close()
 
 
+def recover_stale(now=None) -> int:
+    """Requeue (or fail, if out of attempts) documents abandoned mid-processing by a crashed worker."""
+    from datetime import timedelta
+
+    s = get_settings()
+    cutoff = (now or utcnow()) - timedelta(minutes=s.ingestion_stale_minutes)
+    db = session_factory()()
+    try:
+        stale = db.scalars(
+            select(Document).where(Document.status == "processing", Document.claimed_at < cutoff)
+        ).all()
+        for doc in stale:
+            # Conditional update: if the worker finished in the meantime, leave it alone.
+            outcome = "queued" if doc.attempts < s.ingestion_max_attempts else "failed"
+            db.execute(
+                update(Document)
+                .where(Document.id == doc.id, Document.status == "processing", Document.claimed_at == doc.claimed_at)
+                .values(status=outcome, error="Processing was interrupted (worker stopped); " +
+                        ("queued for retry" if outcome == "queued" else "no attempts left - retry manually"))
+            )
+            log.warning("recovered stale document %s -> %s", doc.id, outcome)
+        db.commit()
+        return len(stale)
+    finally:
+        db.close()
+
+
 def drain_queue(limit: int = 50) -> int:
     """Process queued documents synchronously. Used by the worker and by tests."""
+    recover_stale()
     db = session_factory()()
     try:
         ids = db.scalars(select(Document.id).where(Document.status == "queued").limit(limit)).all()

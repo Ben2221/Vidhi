@@ -82,6 +82,19 @@ def get_draft(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(
     return _load_draft(db, ctx, draft_id)
 
 
+@router.get("/drafts/{draft_id}/export.docx")
+def export_draft_docx(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    from ..export_docx import markdown_to_docx
+
+    d = _load_draft(db, ctx, draft_id)
+    data = markdown_to_docx(d.title, d.content)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.export", resource_type="draft",
+                 resource_id=d.id, detail={"format": "docx"})
+    safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in d.title)[:80].strip() or "draft"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{safe}.docx"'})
+
+
 @router.patch("/drafts/{draft_id}", response_model=DraftOut)
 def update_draft(draft_id: str, body: DraftPatch, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = _load_draft(db, ctx, draft_id, write=True)

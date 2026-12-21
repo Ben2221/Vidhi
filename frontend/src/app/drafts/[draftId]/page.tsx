@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Sources } from "@/components/Grounded";
-import { api, type Draft } from "@/lib/api";
+import Markdown from "@/components/Markdown";
+import { api, download, type Draft } from "@/lib/api";
 
 export default function DraftPage() {
   const { draftId } = useParams<{ draftId: string }>();
@@ -59,6 +60,9 @@ export default function DraftPage() {
             ) : (
               <button className="secondary" onClick={() => patch({ status: "draft" })}>Return to draft</button>
             )}
+            <button className="ghost" onClick={() => download(`/drafts/${draftId}/export.docx`, `${draft.title}.docx`)}>
+              Download Word
+            </button>
             <button
               className="ghost"
               onClick={() => {
@@ -90,7 +94,7 @@ export default function DraftPage() {
         {editing ? (
           <textarea value={content} onChange={(e) => setContent(e.target.value)} style={{ minHeight: 500, fontFamily: "inherit" }} />
         ) : (
-          <div className="md">{draft.content}</div>
+          <Markdown source={draft.content} />
         )}
       </div>
       <Sources sources={draft.sources} matterId={draft.matter_id} />

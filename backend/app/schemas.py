@@ -223,6 +223,15 @@ class EventOut(ORM):
     created_at: datetime
 
 
+# --- drafting ---
+class ListOfDatesIn(BaseModel):
+    include_unreviewed: bool = False
+
+
+class CaseReviewIn(BaseModel):
+    focus: str | None = Field(default=None, max_length=1000)
+
+
 # --- tasks ---
 class TaskIn(BaseModel):
     kind: Literal["task", "hearing"] = "task"

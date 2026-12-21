@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # Run ingestion in-process after upload. Set false and run `python -m app.worker` separately.
     inline_worker: bool = True
     ingestion_max_attempts: int = 3
+    # A document still "processing" after this long is assumed abandoned by a crashed worker.
+    ingestion_stale_minutes: int = 30
 
     # AI provider: "anthropic" or "offline" (deterministic, extractive; no model calls).
     llm_provider: str = "anthropic"

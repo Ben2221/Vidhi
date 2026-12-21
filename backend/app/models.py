@@ -124,6 +124,7 @@ class Document(TimestampMixin, Base):
     extracted_metadata: Mapped[dict[str, Any]] = mapped_column(default=dict)
     uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when a worker took the job
 
 
 class DocumentPage(Base):

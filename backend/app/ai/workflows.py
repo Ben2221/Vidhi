@@ -388,21 +388,15 @@ may have changed (amendment, later version, distinguishing facts). Under gaps, l
 including authorities the sources do not cover."""
 
 
-def _render_markdown(question: str, out: dict, by_label: dict[str, Passage]) -> str:
-    def stmt_md(st: dict) -> str:
-        refs = " ".join(f"[{c['source_id']}]" + ("" if c.get("verified") else "(unverified)") for c in st.get("citations", []))
-        warn = "**[Unsupported - verify before use]** " if st.get("supported") is False else ""
-        tag = {"law": "", "fact": "", "analysis": "_Analysis:_ ", "source_excerpt": ""}.get(st.get("kind", ""), "")
-        return f"- {warn}{tag}{st['text']} {refs}".rstrip()
+def statement_md(st: dict) -> str:
+    refs = " ".join(f"[{c['source_id']}]" + ("" if c.get("verified") else "(unverified)") for c in st.get("citations", []))
+    warn = "**[Unsupported - verify before use]** " if st.get("supported") is False else ""
+    tag = {"analysis": "_Analysis:_ "}.get(st.get("kind", ""), "")
+    return f"- {warn}{tag}{st['text']} {refs}".rstrip()
 
-    lines = [f"> **DRAFT** - {DISCLAIMER}", "", f"**Question:** {question}", "", f"**Status:** {out.get('status')}", ""]
-    for issue in out.get("issues", []):
-        lines += [f"## {issue['issue']}", ""] + [stmt_md(s) for s in issue.get("statements", [])] + [""]
-    if out.get("contrary_or_limiting"):
-        lines += ["## Contrary or limiting material", ""] + [stmt_md(s) for s in out["contrary_or_limiting"]] + [""]
-    if out.get("gaps"):
-        lines += ["## Gaps and further research", ""] + [f"- {g}" for g in out["gaps"]] + [""]
-    lines += ["## Sources", ""]
+
+def sources_md(by_label: dict[str, Passage]) -> list[str]:
+    lines = ["## Sources", ""]
     for lbl, p in by_label.items():
         m = p.meta
         if m.get("kind") == "authority":
@@ -413,7 +407,18 @@ def _render_markdown(question: str, out: dict, by_label: dict[str, Passage]) -> 
             )
         else:
             lines.append(f"- [{lbl}] {m.get('filename')}, page {m.get('page_number')}")
-    return "\n".join(lines)
+    return lines
+
+
+def _render_markdown(question: str, out: dict, by_label: dict[str, Passage]) -> str:
+    lines = [f"> **DRAFT** - {DISCLAIMER}", "", f"**Question:** {question}", "", f"**Status:** {out.get('status')}", ""]
+    for issue in out.get("issues", []):
+        lines += [f"## {issue['issue']}", ""] + [statement_md(s) for s in issue.get("statements", [])] + [""]
+    if out.get("contrary_or_limiting"):
+        lines += ["## Contrary or limiting material", ""] + [statement_md(s) for s in out["contrary_or_limiting"]] + [""]
+    if out.get("gaps"):
+        lines += ["## Gaps and further research", ""] + [f"- {g}" for g in out["gaps"]] + [""]
+    return "\n".join(lines + sources_md(by_label))
 
 
 def research_note(db: Session, ctx: Ctx, question: str, matter: Matter | None, filters: dict[str, Any]) -> dict:

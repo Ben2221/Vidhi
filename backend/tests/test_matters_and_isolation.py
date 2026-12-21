@@ -163,3 +163,26 @@ def test_document_is_claimed_once(register, case_pdf):
     process_document(d["id"])  # no-op: already claimed by the first worker
     assert db.get(Document, d["id"]).status == "processing"
     db.close()
+
+
+def test_interrupted_processing_is_recovered(register, case_pdf, ingest):
+    from datetime import timedelta
+
+    from app.db import session_factory
+    from app.ingestion.pipeline import _claim, recover_stale
+    from app.models import Document, utcnow
+
+    api = register()
+    m = _matter(api)
+    d = api.post(f"/api/matters/{m['id']}/documents", files={"file": ("plaint.pdf", case_pdf, "application/pdf")}).json()
+    db = session_factory()()
+    assert _claim(db, d["id"])  # a worker takes the job, then "crashes"
+    db.close()
+    assert recover_stale() == 0  # not stale yet
+    assert recover_stale(now=utcnow() + timedelta(hours=1)) == 1
+    db = session_factory()()
+    doc = db.get(Document, d["id"])
+    assert doc.status == "queued" and "interrupted" in doc.error
+    db.close()
+    ingest()
+    assert api.get(f"/api/matters/{m['id']}/documents/{d['id']}").json()["status"] == "ready"

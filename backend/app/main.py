@@ -19,6 +19,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(_: FastAPI):
     if get_settings().auto_migrate:
         init_db()
+    if get_settings().inline_worker:
+        from .ingestion.pipeline import drain_queue
+
+        drain_queue()  # resume jobs left queued or interrupted by a previous run
     yield
 
 

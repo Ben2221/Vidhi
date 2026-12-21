@@ -7,11 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
+from ..ai.drafting import case_review, list_of_dates
 from ..ai.workflows import answer_question, generate_chronology, refresh_conflicts
 from ..db import get_db
 from ..deps import Ctx, get_ctx, load_matter
 from ..models import AIExecution, Document, MatterEvent, Task
-from ..schemas import AskIn, EventIn, EventOut, EventPatch, FeedbackIn, TaskIn, TaskOut, TaskPatch
+from ..schemas import (AskIn, CaseReviewIn, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, ListOfDatesIn, TaskIn,
+                       TaskOut, TaskPatch)
 
 router = APIRouter(tags=["workspace"])
 
@@ -118,6 +120,28 @@ def delete_event(matter_id: str, event_id: str, ctx: Ctx = Depends(get_ctx), db:
         db.flush()
         refresh_conflicts(db, ctx.tenant_id, m.id)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="event.delete", resource_type="event", resource_id=event_id)
+
+
+# --- drafting ---------------------------------------------------------------------------
+
+
+@router.post("/matters/{matter_id}/drafts/list-of-dates", response_model=DraftOut, status_code=201)
+def make_list_of_dates(matter_id: str, body: ListOfDatesIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    draft = list_of_dates(db, ctx, m, include_unreviewed=body.include_unreviewed)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.list_of_dates", resource_type="draft",
+                 resource_id=draft.id, detail={"matter_id": m.id})
+    return draft
+
+
+@router.post("/matters/{matter_id}/case-review")
+def run_case_review(matter_id: str, body: CaseReviewIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    result = case_review(db, ctx, m, body.focus)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.case_review", resource_type="draft",
+                 resource_id=result["draft_id"], detail={"matter_id": m.id, "validation": result["validation"],
+                                                         "omitted_documents": len(result["omitted_documents"])})
+    return result
 
 
 # --- tasks & hearings ------------------------------------------------------------------
