@@ -10,7 +10,18 @@ import pytest
 @pytest.fixture(autouse=True)
 def _env(tmp_path, monkeypatch):
     monkeypatch.setenv("VIDHI_ENV", "test")
-    monkeypatch.setenv("VIDHI_DATABASE_URL", f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
+    pg = os.environ.get("VIDHI_TEST_DATABASE_URL")
+    if pg:
+        # Run the suite against PostgreSQL: start every test from an empty schema.
+        from sqlalchemy import create_engine, text
+
+        eng = create_engine(pg)
+        with eng.begin() as conn:
+            conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"))
+        eng.dispose()
+        monkeypatch.setenv("VIDHI_DATABASE_URL", pg)
+    else:
+        monkeypatch.setenv("VIDHI_DATABASE_URL", f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
     monkeypatch.setenv("VIDHI_STORAGE_DIR", str(tmp_path / "objects"))
     monkeypatch.setenv("VIDHI_JWT_SECRET", "test-secret-" + "x" * 40)
     monkeypatch.setenv("VIDHI_INLINE_WORKER", "false")
@@ -116,3 +127,11 @@ def case_pdf(pdf) -> bytes:
 
 
 os.environ.setdefault("ANTHROPIC_API_KEY", "")  # never hit the network from tests
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    from app import ratelimit
+
+    ratelimit.reset_all()
+    yield

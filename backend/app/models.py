@@ -48,6 +48,8 @@ class User(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200))
     password_hash: Mapped[str] = mapped_column(String(300))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Bumped on password change; tokens carrying an older value are rejected.
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
 
 
 ROLES = ("owner", "admin", "advocate", "staff", "reviewer")

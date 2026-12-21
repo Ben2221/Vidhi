@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..deps import Ctx
 from ..models import AIExecution, Document, DocumentPage, Draft, Matter, MatterEvent
-from ..retrieval import Passage, search_authorities, search_matter
+from ..retrieval import MIN_COVERAGE, Passage, search_authorities, search_matter
 from . import dates
 from .provider import LLMResult, ProviderUnavailable, get_provider
 from .validation import quote_in, validate_statements
@@ -217,6 +217,7 @@ def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, docume
             result = get_provider().generate_json(system=SYSTEM_RULES, user=user, schema=QA_SCHEMA)
             output = result.data
         except ProviderUnavailable as exc:
+            relevant = [lbl for lbl, p in by_label.items() if p.meta.get("coverage", 1.0) >= MIN_COVERAGE]
             notice = f"{exc}. Showing the most relevant passages without generated analysis."
             output = {
                 "status": "partial",
@@ -226,12 +227,14 @@ def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, docume
                         "kind": "source_excerpt",
                         "citations": [{"source_id": lbl, "quote": texts[lbl][:300]}],
                     }
-                    for lbl in list(by_label)[:4]
+                    for lbl in relevant[:4]
                 ],
                 "conflicts": [],
-                "missing_evidence": [],
+                "missing_evidence": [] if relevant else ["No passage contains most of the question's key terms."],
                 "uncertainty": "No AI analysis was performed; read the passages and their source pages.",
             }
+            if not relevant:
+                output["status"] = "insufficient_evidence"
         validation = validate_statements(output["statements"], texts)
         _annotate(output["statements"], by_label)
 

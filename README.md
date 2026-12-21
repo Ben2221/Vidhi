@@ -29,6 +29,9 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Drafts: editable markdown, approval workflow (editing an approved draft returns it to draft), download | Done |
 | Tasks and hearings: manual entry, completion, overdue flags | Done |
 | Administration: audit log, failed-ingestion view with retry, usage stats, team management | Done |
+| Evaluation benchmark: retrieval recall@k, fabricated-citation and "not found" gates, run in CI | Done (sample set; needs a lawyer-reviewed set) |
+| Account security: login throttling, password change that signs out other sessions, immediate effect of suspension | Done |
+| Operations: Alembic migrations, S3/MinIO storage with server-side encryption, Docker Compose stack, Postgres CI | Done |
 | Hybrid (vector) retrieval, SSO, client portal, court-status feeds, drafting templates | Not built yet (later roadmap phases) |
 
 ## Architecture
@@ -107,20 +110,36 @@ This creates `demo@vidhi-demo.in` / `vidhi-demo-password` and a fictional commer
 
 ### Separate ingestion worker
 
-Set `VIDHI_INLINE_WORKER=false` on the API, then run `python -m app.worker`.
+Set `VIDHI_INLINE_WORKER=false` on the API, then run `python -m app.worker`. You can run several workers: each document is claimed atomically, so it is processed only once.
+
+### Docker Compose (PostgreSQL, MinIO, API, worker, web)
+
+```bash
+cp .env.compose.example .env     # set POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD, VIDHI_JWT_SECRET
+docker compose up --build
+```
+
+A one-shot `migrate` service runs `alembic upgrade head` before the API and worker start. Documents go to a private MinIO bucket with server-side encryption. The Compose file has not been run on this machine (no Docker available), but its parts are tested: migrations and the full test suite against PostgreSQL, and the S3 store against a mocked S3.
 
 ### OCR
 
 Scanned pages are kept and flagged as low-confidence rather than dropped. To OCR them, install Tesseract and `pip install -e ".[ocr]"`. Benchmark Tesseract against real Indian court scans before relying on it, as the roadmap recommends.
 
-### PostgreSQL
+### PostgreSQL and migrations
 
-Install the extra with `pip install -e ".[postgres]"`, then set `VIDHI_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/vidhi`. Tables are created on startup. Add Alembic migrations before the first production deployment.
+Install the extra with `pip install -e ".[postgres]"`, then set `VIDHI_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/vidhi`.
+
+The schema is managed by Alembic (`backend/migrations`). By default the API applies pending migrations at startup. In production, set `VIDHI_AUTO_MIGRATE=false` and run `alembic upgrade head` as a release step. After changing `models.py`, generate a migration with `alembic revision --autogenerate -m "..."` and review it. A test fails if the models and migrations drift apart.
+
+### S3 storage
+
+Set `VIDHI_STORAGE_BACKEND=s3` and `VIDHI_S3_BUCKET`, plus optionally `VIDHI_S3_PREFIX`, `VIDHI_S3_REGION`, `VIDHI_S3_ENDPOINT_URL` (for MinIO) and `VIDHI_S3_KMS_KEY_ID` (SSE-KMS; otherwise SSE-S3). Credentials come from the standard AWS chain. Install with `pip install -e ".[s3]"`.
 
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 20 tests, no network
+cd backend && pytest -q          # 32 tests, no network
+VIDHI_TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/vidhi_test pytest -q   # same suite on PostgreSQL (wipes that database)
 cd frontend && npm run typecheck && npm run build
 ```
 
@@ -133,11 +152,32 @@ The tests cover the functional requirements and release gates:
 - **Corpus:** terms review is enforced before ingestion, versions are tracked with superseded filtering, and research notes are drafts that need re-approval after edits.
 - **Safety and data handling:** prompt-delimiter escaping, export contents, and audit details that never contain document text.
 
+## Evaluation benchmark
+
+```bash
+cd backend
+python -m app.evals.run evals/sample_benchmark.json                          # offline, no model calls
+python -m app.evals.run evals/sample_benchmark.json --provider anthropic --out report.json
+```
+
+Each run builds a throw-away workspace, ingests the benchmark documents through the real pipeline, asks every question through the product's Q&A workflow, and reports:
+
+- recall@k: whether the passages a lawyer marked as relevant were retrieved
+- citations verified and fabricated
+- unsupported statements
+- accuracy on questions whose correct answer is "not found in the supplied material"
+- required facts that the answer must mention (AI mode only)
+
+The run exits non-zero when a gate fails, and CI runs the offline gates. [backend/evals/sample_benchmark.json](backend/evals/sample_benchmark.json) is a fictional example of the format. Replace it with a set written and reviewed by practising lawyers (roadmap section 9), and re-run it after every model, prompt, parser or index change.
+
+In offline mode, a passage counts as evidence only if it contains enough of the question's distinctive terms (`MIN_COVERAGE` in `retrieval.py`). This lets offline mode say "not found" instead of returning loosely related text. The threshold was tuned on the sample set; re-tune it on the real one.
+
 ## Before production
 
-- Use PostgreSQL with Alembic migrations, S3 (or another object store) with server-side encryption and KMS keys, and TLS everywhere.
+- Run behind TLS. Use SSE-KMS keys for the bucket and enable bucket versioning and object lock if your retention policy requires it.
 - Store `VIDHI_JWT_SECRET` in a secrets manager. Consider OIDC/SSO and refresh tokens with short-lived access tokens.
-- Move ingestion to a managed queue (Celery, SQS or similar) with a dead-letter queue. Add malware scanning to uploads.
+- Move ingestion to a managed queue (Celery, SQS or similar) with a dead-letter queue, and recover documents left in `processing` by a crashed worker. Add malware scanning to uploads.
+- Login throttling is per process. With several API instances, back it with Redis. Account-level throttling can also be used to lock a known user out for 15 minutes, so watch for that in audit logs (`auth.login` with outcome `throttled`).
 - Build the lawyer-reviewed benchmark (section 9 of the roadmap) and run it after every model, prompt, parser or index change.
 - Add hybrid retrieval (PostgreSQL FTS + pgvector) once the benchmark shows lexical recall falling short.
 - Get legal review of every source in the registry, along with DPDP Act obligations and provider data-handling terms.

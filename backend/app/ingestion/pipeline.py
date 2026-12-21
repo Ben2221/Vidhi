@@ -14,7 +14,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from ..config import get_settings
 from ..db import session_factory
@@ -33,16 +33,24 @@ def _ext(filename: str) -> str:
     return "." + filename.rsplit(".", 1)[-1].lower()
 
 
+def _claim(db, document_id: str) -> bool:
+    """Atomically move queued -> processing so concurrent workers never process one document twice."""
+    res = db.execute(
+        update(Document)
+        .where(Document.id == document_id, Document.status == "queued")
+        .values(status="processing", attempts=Document.attempts + 1, error=None)
+    )
+    db.commit()
+    return res.rowcount == 1
+
+
 def process_document(document_id: str) -> None:
     db = session_factory()()
     try:
+        if not _claim(db, document_id):
+            return  # already processed, being processed elsewhere, or failed permanently
         doc = db.get(Document, document_id)
-        if doc is None or doc.status == "ready":
-            return
-        doc.status = "processing"
-        doc.attempts += 1
-        doc.error = None
-        db.commit()
+        assert doc is not None
         try:
             data = get_store().get(doc.storage_key)
             pages = extract(_ext(doc.filename), data)

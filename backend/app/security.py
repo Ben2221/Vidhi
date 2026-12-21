@@ -32,10 +32,11 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(dk, base64.b64decode(hash_b64))
 
 
-def create_token(user_id: str, tenant_id: str) -> str:
+def create_token(user_id: str, tenant_id: str, token_version: int = 0) -> str:
     s = get_settings()
     now = datetime.now(timezone.utc)
-    payload = {"sub": user_id, "tid": tenant_id, "iat": now, "exp": now + timedelta(minutes=s.jwt_ttl_minutes)}
+    payload = {"sub": user_id, "tid": tenant_id, "ver": token_version, "iat": now,
+               "exp": now + timedelta(minutes=s.jwt_ttl_minutes)}
     return jwt.encode(payload, s.jwt_secret, algorithm="HS256")
 
 

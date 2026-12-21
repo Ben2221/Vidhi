@@ -147,3 +147,19 @@ def test_delete_matter_removes_documents(register, case_pdf, ingest, tmp_path):
     assert api.delete(f"/api/matters/{m['id']}").status_code == 204
     assert api.get(f"/api/matters/{m['id']}").status_code == 404
     assert not list((tmp_path / "objects").rglob("*.pdf"))
+
+
+def test_document_is_claimed_once(register, case_pdf):
+    from app.db import session_factory
+    from app.ingestion.pipeline import _claim, process_document
+    from app.models import Document
+
+    api = register()
+    m = _matter(api)
+    d = api.post(f"/api/matters/{m['id']}/documents", files={"file": ("plaint.pdf", case_pdf, "application/pdf")}).json()
+    db = session_factory()()
+    assert _claim(db, d["id"]) is True
+    assert _claim(db, d["id"]) is False  # a second worker gets nothing
+    process_document(d["id"])  # no-op: already claimed by the first worker
+    assert db.get(Document, d["id"]).status == "processing"
+    db.close()

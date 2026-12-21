@@ -56,7 +56,7 @@ def get_ctx(
     except jwt.PyJWTError:
         raise unauthorized
     user = db.get(User, claims.get("sub"))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or claims.get("ver", 0) != user.token_version:
         raise unauthorized
     membership = db.scalar(
         select(Membership).where(

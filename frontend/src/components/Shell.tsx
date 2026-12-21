@@ -40,9 +40,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Link href="/drafts">Drafts</Link>
           {(me.role === "owner" || me.role === "admin" || me.is_platform_admin) && <Link href="/admin">Administration</Link>}
         </nav>
-        <span className="muted small">
+        <Link href="/account" className="muted small">
           {me.name} · {me.tenant_name} · {me.role}
-        </span>
+        </Link>
         <button
           className="ghost"
           onClick={() => {

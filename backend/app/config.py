@@ -16,6 +16,16 @@ class Settings(BaseSettings):
     env: str = "dev"  # dev | test | prod
     database_url: str = "sqlite:///./data/vidhi.db"
     storage_dir: Path = Path("./data/objects")
+    # Object storage backend: "local" (filesystem) or "s3" (AWS S3 / MinIO / any S3-compatible store).
+    storage_backend: str = "local"
+    s3_bucket: str = ""
+    s3_prefix: str = ""
+    s3_region: str | None = None
+    s3_endpoint_url: str | None = None  # e.g. http://minio:9000
+    s3_kms_key_id: str | None = None  # SSE-KMS key; when unset, SSE-S3 (AES256) is requested
+
+    # Apply database migrations at startup. Set false when a separate job runs `alembic upgrade head`.
+    auto_migrate: bool = True
 
     jwt_secret: str = ""
     jwt_ttl_minutes: int = 60 * 12
@@ -56,7 +66,8 @@ def get_settings() -> Settings:
             raise RuntimeError("VIDHI_JWT_SECRET must be set in production")
         warnings.warn("VIDHI_JWT_SECRET not set; using an ephemeral dev secret (tokens reset on restart)")
         s.jwt_secret = secrets.token_urlsafe(48)
-    s.storage_dir.mkdir(parents=True, exist_ok=True)
+    if s.storage_backend == "local":
+        s.storage_dir.mkdir(parents=True, exist_ok=True)
     if s.database_url.startswith("sqlite:///./"):
         Path(s.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     return s

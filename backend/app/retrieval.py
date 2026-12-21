@@ -24,10 +24,35 @@ STOPWORDS = set(
     "said there their them they he she his her him i we you our your than then into upon under about".split()
 )
 PASSAGE_CHARS = 900
+# Share of the question's idf-weighted terms a passage must contain to count as evidence when
+# no model is available to judge relevance (offline / degraded mode).
+MIN_COVERAGE = 0.3  # tuned on evals/sample_benchmark.json; re-tune on the lawyer-reviewed benchmark
 
 
-def tokenize(text: str) -> list[str]:
-    return [t for t in _TOKEN.findall(text.lower()) if t not in STOPWORDS and len(t) > 1]
+# Words that frame a question rather than describe its subject.
+QUESTION_WORDS = set(
+    "much many whether also any please tell give list explain describe mention mentioned state stated date dates "
+    "time happened happen exactly".split()
+)
+_IRREGULAR = {"paid": "pay", "made": "make", "sent": "send", "gave": "give", "given": "give", "issued": "issue",
+              "sold": "sell", "bought": "buy", "held": "hold", "filed": "file", "signed": "sign"}
+
+
+def stem(t: str) -> str:
+    """Tiny suffix stemmer: enough to match delivered/delivery/deliver, payments/payment."""
+    if t in _IRREGULAR:
+        return _IRREGULAR[t]
+    if not t.isalpha() or len(t) <= 4:
+        return t
+    for suf in ("ments", "ment", "ings", "ing", "ies", "ied", "ed", "es", "ly", "s", "e", "y"):
+        if t.endswith(suf) and len(t) - len(suf) >= 4:
+            return t[: -len(suf)] + ("y" if suf in ("ies", "ied") else "")
+    return t
+
+
+def tokenize(text: str, query: bool = False) -> list[str]:
+    drop = STOPWORDS | QUESTION_WORDS if query else STOPWORDS
+    return [stem(t) for t in _TOKEN.findall(text.lower()) if t not in drop and len(t) > 1]
 
 
 @dataclass
@@ -59,7 +84,7 @@ def split_page(text: str) -> list[str]:
 
 
 def _bm25(query: str, passages: list[Passage], k: int, k1: float = 1.5, b: float = 0.75) -> list[Passage]:
-    q_terms = tokenize(query)
+    q_terms = tokenize(query, query=True)
     if not q_terms or not passages:
         return []
     docs = [tokenize(p.text) for p in passages]
@@ -70,15 +95,18 @@ def _bm25(query: str, passages: list[Passage], k: int, k1: float = 1.5, b: float
         df.update(set(d))
     q_counts = Counter(q_terms)
     phrase = query.strip().lower()
+    # idf over the candidate set; a term absent everywhere gets the maximum weight.
+    idf = {t: math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5)) for t in q_counts}
+    idf_total = sum(idf.values()) or 1.0
     scored: list[Passage] = []
     for p, d in zip(passages, docs):
         tf = Counter(d)
+        p.meta["coverage"] = round(sum(idf[t] for t in q_counts if t in tf) / idf_total, 3)
         s = 0.0
         for term, qc in q_counts.items():
             if term not in tf:
                 continue
-            idf = math.log(1 + (n - df[term] + 0.5) / (df[term] + 0.5))
-            s += qc * idf * (tf[term] * (k1 + 1)) / (tf[term] + k1 * (1 - b + b * len(d) / avgdl))
+            s += qc * idf[term] * (tf[term] * (k1 + 1)) / (tf[term] + k1 * (1 - b + b * len(d) / avgdl))
         if len(phrase) > 6 and phrase in p.text.lower():
             s *= 1.5  # exact phrase / citation match boost
         if s > 0:

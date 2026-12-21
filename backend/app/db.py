@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
@@ -45,10 +46,33 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
-def init_db() -> None:
-    from .models import Base
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
-    Base.metadata.create_all(get_engine())
+
+def alembic_config():
+    from alembic.config import Config
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    return cfg
+
+
+def init_db() -> None:
+    """Bring the schema to the latest migration (also creates a fresh database)."""
+    from alembic import command
+    from sqlalchemy import inspect
+
+    engine = get_engine()
+    insp = inspect(engine)
+    if insp.has_table("tenants") and not insp.has_table("alembic_version"):
+        raise RuntimeError(
+            "Database has tables but no migration history (created before migrations existed). "
+            "Back it up, verify it matches the baseline schema, then run `alembic stamp head` - or start a fresh database."
+        )
+    cfg = alembic_config()
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
 
 
 def reset_engine() -> None:
