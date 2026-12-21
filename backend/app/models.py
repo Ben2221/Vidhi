@@ -1,0 +1,286 @@
+"""Canonical relational data model (system of record).
+
+Search indexes / vectors are derived data and can be rebuilt from these rows plus the
+immutable originals in object storage.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {dict[str, Any]: JSON, list[Any]: JSON}
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# --- Tenancy & identity ---------------------------------------------------------------
+
+
+class Tenant(TimestampMixin, Base):
+    __tablename__ = "tenants"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(200))
+    plan: Mapped[str] = mapped_column(String(40), default="individual")
+    policy: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    password_hash: Mapped[str] = mapped_column(String(300))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+ROLES = ("owner", "admin", "advocate", "staff", "reviewer")
+
+
+class Membership(TimestampMixin, Base):
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("tenant_id", "user_id"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(20), default="advocate")
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    user: Mapped[User] = relationship()
+
+
+# --- Matters ---------------------------------------------------------------------------
+
+
+class Matter(TimestampMixin, Base):
+    __tablename__ = "matters"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    court: Mapped[str | None] = mapped_column(String(200))
+    jurisdiction: Mapped[str | None] = mapped_column(String(200))
+    case_number: Mapped[str | None] = mapped_column(String(120))
+    practice_area: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active | closed | archived
+    description: Mapped[str | None] = mapped_column(Text)
+    parties: Mapped[list[Any]] = mapped_column(default=list)  # [{name, role}]
+    tags: Mapped[list[Any]] = mapped_column(default=list)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class MatterAccess(TimestampMixin, Base):
+    __tablename__ = "matter_access"
+    __table_args__ = (UniqueConstraint("matter_id", "user_id"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    permission: Mapped[str] = mapped_column(String(10), default="edit")  # view | edit | owner
+    granted_by: Mapped[str | None] = mapped_column(String(32))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# --- Documents -------------------------------------------------------------------------
+
+
+class Document(TimestampMixin, Base):
+    __tablename__ = "documents"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    filename: Mapped[str] = mapped_column(String(400))
+    content_type: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    storage_key: Mapped[str] = mapped_column(String(400))
+    source: Mapped[str] = mapped_column(String(40), default="upload")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    doc_type: Mapped[str] = mapped_column(String(60), default="unclassified")
+    doc_type_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|processing|ready|failed
+    error: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    low_confidence_pages: Mapped[int] = mapped_column(Integer, default=0)
+    parser_version: Mapped[str | None] = mapped_column(String(60))
+    extracted_metadata: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentPage(Base):
+    __tablename__ = "document_pages"
+    __table_args__ = (UniqueConstraint("document_id", "page_number"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text, default="")
+    extraction_method: Mapped[str] = mapped_column(String(20))  # text | ocr | none
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    low_confidence: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# --- Chronology, tasks ------------------------------------------------------------------
+
+
+class MatterEvent(TimestampMixin, Base):
+    __tablename__ = "matter_events"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    event_date: Mapped[str | None] = mapped_column(String(10))  # ISO yyyy-mm-dd when known, else None
+    date_text: Mapped[str] = mapped_column(String(120))  # date exactly as written in the source
+    description: Mapped[str] = mapped_column(Text)
+    actors: Mapped[list[Any]] = mapped_column(default=list)
+    amounts: Mapped[list[Any]] = mapped_column(default=list)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    source_quote: Mapped[str | None] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(10))  # ai | rule | manual
+    review_status: Mapped[str] = mapped_column(String(12), default="suggested")  # suggested|approved|rejected
+    conflict_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[str | None] = mapped_column(String(32))
+
+
+class Task(TimestampMixin, Base):
+    __tablename__ = "tasks"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="task")  # task | hearing
+    title: Mapped[str] = mapped_column(String(300))
+    due_date: Mapped[str | None] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(12), default="open")  # open | done
+    owner_id: Mapped[str | None] = mapped_column(String(32))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(32))
+
+
+# --- AI outputs & drafts ----------------------------------------------------------------
+
+
+class AIExecution(TimestampMixin, Base):
+    __tablename__ = "ai_executions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(32))
+    workflow: Mapped[str] = mapped_column(String(40))  # matter_qa | chronology | research_note
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(80))
+    prompt_version: Mapped[str] = mapped_column(String(40))
+    query: Mapped[str | None] = mapped_column(Text)
+    retrieved_source_ids: Mapped[list[Any]] = mapped_column(default=list)
+    output: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    validation: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    review_status: Mapped[str] = mapped_column(String(12), default="unreviewed")  # unreviewed|accepted|rejected
+    feedback: Mapped[str | None] = mapped_column(Text)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    usage: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class Draft(TimestampMixin, Base):
+    __tablename__ = "drafts"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30), default="research_note")
+    title: Mapped[str] = mapped_column(String(300))
+    content: Mapped[str] = mapped_column(Text)  # markdown; always a draft until approved by a lawyer
+    sources: Mapped[list[Any]] = mapped_column(default=list)
+    status: Mapped[str] = mapped_column(String(12), default="draft")  # draft | approved
+    ai_execution_id: Mapped[str | None] = mapped_column(String(32))
+    created_by: Mapped[str] = mapped_column(String(32))
+    approved_by: Mapped[str | None] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# --- Public legal corpus (shared, not tenant data) -------------------------------------
+
+
+class LegalSource(TimestampMixin, Base):
+    """Source registry: rights and access terms are recorded before anything is ingested."""
+
+    __tablename__ = "legal_sources"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(200))
+    owner: Mapped[str | None] = mapped_column(String(200))
+    canonical_url: Mapped[str | None] = mapped_column(String(500))
+    document_types: Mapped[list[Any]] = mapped_column(default=list)
+    jurisdiction: Mapped[str | None] = mapped_column(String(200))
+    access_method: Mapped[str] = mapped_column(String(40), default="manual_upload")
+    terms_reviewed_by: Mapped[str | None] = mapped_column(String(200))
+    terms_review_date: Mapped[str | None] = mapped_column(String(10))
+    commercial_use: Mapped[str] = mapped_column(String(10), default="unknown")  # allowed|restricted|unknown
+    redistribution: Mapped[str] = mapped_column(String(10), default="unknown")
+    attribution: Mapped[str | None] = mapped_column(Text)
+    rate_limits: Mapped[str | None] = mapped_column(String(200))
+    update_frequency: Mapped[str | None] = mapped_column(String(100))
+    notes: Mapped[str | None] = mapped_column(Text)
+    last_checked: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LegalAuthority(TimestampMixin, Base):
+    __tablename__ = "legal_authorities"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    source_id: Mapped[str] = mapped_column(ForeignKey("legal_sources.id"), index=True)
+    authority_type: Mapped[str] = mapped_column(String(20))  # act | judgment | rule | notification
+    title: Mapped[str] = mapped_column(String(500))
+    citation: Mapped[str | None] = mapped_column(String(300), index=True)
+    court_or_issuer: Mapped[str | None] = mapped_column(String(200), index=True)
+    jurisdiction: Mapped[str | None] = mapped_column(String(200))
+    decision_date: Mapped[str | None] = mapped_column(String(10))
+    effective_date: Mapped[str | None] = mapped_column(String(10))
+    publication_date: Mapped[str | None] = mapped_column(String(10))
+    source_url: Mapped[str | None] = mapped_column(String(800))
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    storage_key: Mapped[str] = mapped_column(String(400))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    supersedes_id: Mapped[str | None] = mapped_column(String(32))
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True)
+    parser_version: Mapped[str | None] = mapped_column(String(60))
+
+
+class AuthorityPassage(Base):
+    __tablename__ = "authority_passages"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    authority_id: Mapped[str] = mapped_column(ForeignKey("legal_authorities.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    locator: Mapped[str] = mapped_column(String(60))  # e.g. "p.3 ¶12"
+    text: Mapped[str] = mapped_column(Text)
+
+
+# --- Audit -----------------------------------------------------------------------------
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    actor_id: Mapped[str | None] = mapped_column(String(32))
+    action: Mapped[str] = mapped_column(String(80))
+    resource_type: Mapped[str] = mapped_column(String(40))
+    resource_id: Mapped[str | None] = mapped_column(String(64))
+    outcome: Mapped[str] = mapped_column(String(12), default="success")
+    correlation_id: Mapped[str | None] = mapped_column(String(64))
+    detail: Mapped[dict[str, Any]] = mapped_column(default=dict)  # never put document content here
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

@@ -1,0 +1,346 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- auth ---
+class RegisterIn(BaseModel):
+    organization: str = Field(min_length=2, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+    email: EmailStr
+    password: str = Field(min_length=10, max_length=200)
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class MeOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    tenant_id: str
+    tenant_name: str
+    role: str
+    is_platform_admin: bool
+
+
+class MemberIn(BaseModel):
+    email: EmailStr
+    name: str = Field(min_length=1, max_length=200)
+    role: Literal["admin", "advocate", "staff", "reviewer"] = "advocate"
+    password: str | None = Field(default=None, min_length=10, max_length=200)
+
+
+class MemberOut(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    role: str
+    status: str
+
+
+class RolePatch(BaseModel):
+    role: Literal["owner", "admin", "advocate", "staff", "reviewer"] | None = None
+    status: Literal["active", "suspended"] | None = None
+
+
+# --- matters ---
+class Party(BaseModel):
+    name: str
+    role: str = ""
+
+
+class MatterIn(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    court: str | None = None
+    jurisdiction: str | None = None
+    case_number: str | None = None
+    practice_area: str | None = None
+    description: str | None = None
+    parties: list[Party] = []
+    tags: list[str] = []
+
+
+class MatterPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    court: str | None = None
+    jurisdiction: str | None = None
+    case_number: str | None = None
+    practice_area: str | None = None
+    description: str | None = None
+    status: Literal["active", "closed", "archived"] | None = None
+    parties: list[Party] | None = None
+    tags: list[str] | None = None
+
+
+class MatterOut(ORM):
+    id: str
+    title: str
+    court: str | None
+    jurisdiction: str | None
+    case_number: str | None
+    practice_area: str | None
+    description: str | None
+    status: str
+    parties: list[Any]
+    tags: list[Any]
+    created_at: datetime
+    updated_at: datetime
+    permission: str | None = None
+    document_count: int | None = None
+
+
+class AccessIn(BaseModel):
+    email: EmailStr
+    permission: Literal["view", "edit", "owner"] = "edit"
+    expires_at: datetime | None = None
+
+
+class AccessOut(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    permission: str
+    expires_at: datetime | None
+
+
+# --- documents ---
+class DocumentOut(ORM):
+    id: str
+    matter_id: str
+    filename: str
+    content_type: str
+    size_bytes: int
+    sha256: str
+    doc_type: str
+    doc_type_confirmed: bool
+    status: str
+    error: str | None
+    attempts: int
+    page_count: int
+    low_confidence_pages: int
+    parser_version: str | None
+    extracted_metadata: dict[str, Any]
+    version: int
+    created_at: datetime
+    processed_at: datetime | None
+
+
+class DocumentPatch(BaseModel):
+    doc_type: str | None = Field(default=None, max_length=60)
+    extracted_metadata: dict[str, Any] | None = None
+
+
+class PageOut(ORM):
+    page_number: int
+    text: str
+    extraction_method: str
+    confidence: float
+    low_confidence: bool
+
+
+# --- AI ---
+class AskIn(BaseModel):
+    question: str = Field(min_length=3, max_length=4000)
+    document_ids: list[str] | None = None
+
+
+class FeedbackIn(BaseModel):
+    review_status: Literal["accepted", "rejected", "unreviewed"]
+    feedback: str | None = Field(default=None, max_length=4000)
+
+
+# --- chronology ---
+class EventIn(BaseModel):
+    event_date: str | None = None
+    date_text: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=2000)
+    actors: list[str] = []
+    amounts: list[str] = []
+    document_id: str | None = None
+    page_number: int | None = None
+
+    @field_validator("event_date")
+    @classmethod
+    def _iso(cls, v: str | None) -> str | None:
+        if v:
+            from datetime import date
+
+            date.fromisoformat(v)
+        return v or None
+
+
+class EventPatch(BaseModel):
+    event_date: str | None = None
+    date_text: str | None = Field(default=None, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    actors: list[str] | None = None
+    amounts: list[str] | None = None
+    review_status: Literal["suggested", "approved", "rejected"] | None = None
+
+    @field_validator("event_date")
+    @classmethod
+    def _iso(cls, v: str | None) -> str | None:
+        if v:
+            from datetime import date
+
+            date.fromisoformat(v)
+        return v
+
+
+class EventOut(ORM):
+    id: str
+    event_date: str | None
+    date_text: str
+    description: str
+    actors: list[Any]
+    amounts: list[Any]
+    document_id: str | None
+    page_number: int | None
+    source_quote: str | None
+    origin: str
+    review_status: str
+    conflict_note: str | None
+    created_at: datetime
+
+
+# --- tasks ---
+class TaskIn(BaseModel):
+    kind: Literal["task", "hearing"] = "task"
+    title: str = Field(min_length=1, max_length=300)
+    due_date: str | None = None
+    owner_id: str | None = None
+    notes: str | None = None
+
+
+class TaskPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    due_date: str | None = None
+    status: Literal["open", "done"] | None = None
+    owner_id: str | None = None
+    notes: str | None = None
+
+
+class TaskOut(ORM):
+    id: str
+    matter_id: str
+    kind: str
+    title: str
+    due_date: str | None
+    status: str
+    owner_id: str | None
+    notes: str | None
+    created_at: datetime
+
+
+# --- research / drafts ---
+class ResearchIn(BaseModel):
+    question: str = Field(min_length=3, max_length=4000)
+    matter_id: str | None = None
+    authority_type: str | None = None
+    court: str | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+
+
+class DraftOut(ORM):
+    id: str
+    matter_id: str | None
+    kind: str
+    title: str
+    content: str
+    sources: list[Any]
+    status: str
+    ai_execution_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DraftPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    content: str | None = None
+    status: Literal["draft", "approved"] | None = None
+
+
+# --- corpus ---
+class SourceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    owner: str | None = None
+    canonical_url: str | None = None
+    document_types: list[str] = []
+    jurisdiction: str | None = None
+    access_method: Literal["api", "bulk_download", "manual_upload", "permitted_automated"] = "manual_upload"
+    terms_reviewed_by: str | None = None
+    terms_review_date: str | None = None
+    commercial_use: Literal["allowed", "restricted", "unknown"] = "unknown"
+    redistribution: Literal["allowed", "restricted", "unknown"] = "unknown"
+    attribution: str | None = None
+    rate_limits: str | None = None
+    update_frequency: str | None = None
+    notes: str | None = None
+
+
+class SourceOut(ORM):
+    id: str
+    name: str
+    owner: str | None
+    canonical_url: str | None
+    document_types: list[Any]
+    jurisdiction: str | None
+    access_method: str
+    terms_reviewed_by: str | None
+    terms_review_date: str | None
+    commercial_use: str
+    redistribution: str
+    attribution: str | None
+    rate_limits: str | None
+    update_frequency: str | None
+    notes: str | None
+    last_checked: datetime | None
+    created_at: datetime
+
+
+class AuthorityOut(ORM):
+    id: str
+    source_id: str
+    authority_type: str
+    title: str
+    citation: str | None
+    court_or_issuer: str | None
+    jurisdiction: str | None
+    decision_date: str | None
+    effective_date: str | None
+    publication_date: str | None
+    source_url: str | None
+    retrieved_at: datetime | None
+    sha256: str
+    version: int
+    supersedes_id: str | None
+    is_current: bool
+    created_at: datetime
+
+
+class AuditOut(ORM):
+    id: str
+    actor_id: str | None
+    action: str
+    resource_type: str
+    resource_id: str | None
+    outcome: str
+    correlation_id: str | None
+    detail: dict[str, Any]
+    created_at: datetime

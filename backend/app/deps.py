@@ -1,0 +1,126 @@
+"""Request context, authentication and authorization.
+
+Every tenant-owned query must go through `ctx.tenant_id`; matter access is checked by
+`require_matter` *before* any retrieval, so search/AI never sees unauthorized documents.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .db import get_db
+from .models import Matter, MatterAccess, Membership, User
+from .security import decode_token
+
+bearer = HTTPBearer(auto_error=False)
+
+TENANT_WIDE_ROLES = {"owner", "admin"}
+WRITE_PERMS = {"edit", "owner"}
+
+
+@dataclass
+class Ctx:
+    user: User
+    tenant_id: str
+    role: str
+
+    @property
+    def user_id(self) -> str:
+        return self.user.id
+
+    @property
+    def is_tenant_admin(self) -> bool:
+        return self.role in TENANT_WIDE_ROLES
+
+    @property
+    def is_platform_admin(self) -> bool:
+        return self.user.email.lower() in get_settings().platform_admin_emails
+
+
+def get_ctx(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)
+) -> Ctx:
+    unauthorized = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated", {"WWW-Authenticate": "Bearer"})
+    if creds is None:
+        raise unauthorized
+    try:
+        claims = decode_token(creds.credentials)
+    except jwt.PyJWTError:
+        raise unauthorized
+    user = db.get(User, claims.get("sub"))
+    if user is None or not user.is_active:
+        raise unauthorized
+    membership = db.scalar(
+        select(Membership).where(
+            Membership.user_id == user.id, Membership.tenant_id == claims.get("tid"), Membership.status == "active"
+        )
+    )
+    if membership is None:
+        raise unauthorized
+    return Ctx(user=user, tenant_id=membership.tenant_id, role=membership.role)
+
+
+def require_tenant_admin(ctx: Ctx = Depends(get_ctx)) -> Ctx:
+    if not ctx.is_tenant_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Requires owner or admin role")
+    return ctx
+
+
+def require_platform_admin(ctx: Ctx = Depends(get_ctx)) -> Ctx:
+    if not ctx.is_platform_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Requires platform admin")
+    return ctx
+
+
+def matter_permission(db: Session, ctx: Ctx, matter: Matter) -> str | None:
+    """Return 'owner'|'edit'|'view' or None. Assumes matter already belongs to ctx.tenant_id."""
+    if ctx.is_tenant_admin:
+        return "owner"
+    access = db.scalar(
+        select(MatterAccess).where(MatterAccess.matter_id == matter.id, MatterAccess.user_id == ctx.user_id)
+    )
+    if access is None:
+        return None
+    if access.expires_at is not None:
+        exp = access.expires_at if access.expires_at.tzinfo else access.expires_at.replace(tzinfo=timezone.utc)
+        if exp < datetime.now(timezone.utc):
+            return None
+    return access.permission
+
+
+def load_matter(db: Session, ctx: Ctx, matter_id: str, write: bool = False) -> Matter:
+    # Tenant filter first: a matter in another tenant is indistinguishable from a missing one.
+    matter = db.scalar(select(Matter).where(Matter.id == matter_id, Matter.tenant_id == ctx.tenant_id))
+    if matter is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Matter not found")
+    perm = matter_permission(db, ctx, matter)
+    if perm is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Matter not found")
+    if write and perm not in WRITE_PERMS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Read-only access to this matter")
+    return matter
+
+
+def accessible_matter_ids(db: Session, ctx: Ctx) -> list[str] | None:
+    """None means all matters in the tenant."""
+    if ctx.is_tenant_admin:
+        return None
+    now = datetime.now(timezone.utc)
+    rows = db.scalars(
+        select(MatterAccess).where(MatterAccess.user_id == ctx.user_id, MatterAccess.tenant_id == ctx.tenant_id)
+    ).all()
+    out = []
+    for r in rows:
+        exp = r.expires_at
+        if exp is not None and (exp if exp.tzinfo else exp.replace(tzinfo=timezone.utc)) < now:
+            continue
+        out.append(r.matter_id)
+    return out

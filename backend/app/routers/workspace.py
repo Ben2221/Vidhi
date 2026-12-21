@@ -1,0 +1,160 @@
+"""Matter-scoped AI assistant, chronology and tasks."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import audit
+from ..ai.workflows import answer_question, generate_chronology, refresh_conflicts
+from ..db import get_db
+from ..deps import Ctx, get_ctx, load_matter
+from ..models import AIExecution, Document, MatterEvent, Task
+from ..schemas import AskIn, EventIn, EventOut, EventPatch, FeedbackIn, TaskIn, TaskOut, TaskPatch
+
+router = APIRouter(tags=["workspace"])
+
+
+# --- assistant -------------------------------------------------------------------------
+
+
+@router.post("/matters/{matter_id}/ask")
+def ask(matter_id: str, body: AskIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)  # authorization before retrieval
+    result = answer_question(db, ctx, m, body.question, body.document_ids)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.matter_qa", resource_type="ai_execution",
+                 resource_id=result["execution_id"], detail={"matter_id": m.id, "validation": result["validation"]})
+    return result
+
+
+@router.get("/matters/{matter_id}/ai-executions")
+def list_executions(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)
+    rows = db.scalars(select(AIExecution).where(AIExecution.matter_id == m.id, AIExecution.tenant_id == ctx.tenant_id)
+                      .order_by(AIExecution.created_at.desc()).limit(100)).all()
+    return [{"id": r.id, "workflow": r.workflow, "query": r.query, "provider": r.provider, "model": r.model,
+             "status": r.output.get("status"), "validation": r.validation, "review_status": r.review_status,
+             "created_at": r.created_at} for r in rows]
+
+
+@router.post("/ai-executions/{execution_id}/feedback")
+def feedback(execution_id: str, body: FeedbackIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    ex = db.scalar(select(AIExecution).where(AIExecution.id == execution_id, AIExecution.tenant_id == ctx.tenant_id))
+    if ex is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    if ex.matter_id:
+        load_matter(db, ctx, ex.matter_id)
+    elif ex.user_id != ctx.user_id and not ctx.is_tenant_admin:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    ex.review_status, ex.feedback = body.review_status, body.feedback
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.feedback", resource_type="ai_execution",
+                 resource_id=ex.id, detail={"review_status": body.review_status})
+    return {"ok": True}
+
+
+# --- chronology ------------------------------------------------------------------------
+
+
+@router.get("/matters/{matter_id}/events", response_model=list[EventOut])
+def list_events(matter_id: str, include_rejected: bool = False, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)
+    stmt = select(MatterEvent).where(MatterEvent.matter_id == m.id, MatterEvent.tenant_id == ctx.tenant_id)
+    if not include_rejected:
+        stmt = stmt.where(MatterEvent.review_status != "rejected")
+    events = db.scalars(stmt).all()
+    # Dated events in order; undated ones (unknown date) at the end.
+    return sorted(events, key=lambda e: (e.event_date is None, e.event_date or "", e.page_number or 0))
+
+
+@router.post("/matters/{matter_id}/chronology/generate")
+def chronology(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    result = generate_chronology(db, ctx, m)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.chronology", resource_type="matter",
+                 resource_id=m.id, detail={k: v for k, v in result.items() if k != "notice"})
+    return result
+
+
+@router.post("/matters/{matter_id}/events", response_model=EventOut, status_code=201)
+def add_event(matter_id: str, body: EventIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    if body.document_id and not db.scalar(select(Document.id).where(Document.id == body.document_id, Document.matter_id == m.id)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Document is not part of this matter")
+    e = MatterEvent(tenant_id=ctx.tenant_id, matter_id=m.id, origin="manual", review_status="approved",
+                    reviewed_by=ctx.user_id, **body.model_dump())
+    db.add(e)
+    db.flush()
+    refresh_conflicts(db, ctx.tenant_id, m.id)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="event.create", resource_type="event", resource_id=e.id)
+    return e
+
+
+@router.patch("/matters/{matter_id}/events/{event_id}", response_model=EventOut)
+def update_event(matter_id: str, event_id: str, body: EventPatch, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    e = db.scalar(select(MatterEvent).where(MatterEvent.id == event_id, MatterEvent.matter_id == m.id))
+    if e is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+    changes = body.model_dump(exclude_unset=True)
+    for k, v in changes.items():
+        setattr(e, k, v)
+    if set(changes) - {"review_status"} and "review_status" not in changes:
+        e.review_status = "approved"  # a lawyer edit counts as review
+    e.reviewed_by = ctx.user_id
+    db.flush()
+    refresh_conflicts(db, ctx.tenant_id, m.id)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="event.update", resource_type="event",
+                 resource_id=e.id, detail={"fields": sorted(changes)})
+    return e
+
+
+@router.delete("/matters/{matter_id}/events/{event_id}", status_code=204)
+def delete_event(matter_id: str, event_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    e = db.scalar(select(MatterEvent).where(MatterEvent.id == event_id, MatterEvent.matter_id == m.id))
+    if e:
+        db.delete(e)
+        db.flush()
+        refresh_conflicts(db, ctx.tenant_id, m.id)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="event.delete", resource_type="event", resource_id=event_id)
+
+
+# --- tasks & hearings ------------------------------------------------------------------
+
+
+@router.get("/matters/{matter_id}/tasks", response_model=list[TaskOut])
+def list_tasks(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)
+    tasks = db.scalars(select(Task).where(Task.matter_id == m.id, Task.tenant_id == ctx.tenant_id)).all()
+    return sorted(tasks, key=lambda t: (t.status == "done", t.due_date is None, t.due_date or ""))
+
+
+@router.post("/matters/{matter_id}/tasks", response_model=TaskOut, status_code=201)
+def add_task(matter_id: str, body: TaskIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    t = Task(tenant_id=ctx.tenant_id, matter_id=m.id, created_by=ctx.user_id, **body.model_dump())
+    db.add(t)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="task.create", resource_type="task", resource_id=t.id)
+    return t
+
+
+@router.patch("/matters/{matter_id}/tasks/{task_id}", response_model=TaskOut)
+def update_task(matter_id: str, task_id: str, body: TaskPatch, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    t = db.scalar(select(Task).where(Task.id == task_id, Task.matter_id == m.id))
+    if t is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(t, k, v)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="task.update", resource_type="task", resource_id=t.id)
+    return t
+
+
+@router.delete("/matters/{matter_id}/tasks/{task_id}", status_code=204)
+def delete_task(matter_id: str, task_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    t = db.scalar(select(Task).where(Task.id == task_id, Task.matter_id == m.id))
+    if t:
+        db.delete(t)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="task.delete", resource_type="task", resource_id=task_id)

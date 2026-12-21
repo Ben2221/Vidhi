@@ -1,0 +1,18 @@
+import type { Metadata } from "next";
+import Shell from "@/components/Shell";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "Vidhi - Case Intelligence Workspace",
+  description: "Source-grounded case-file intelligence and legal research for Indian advocates.",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <Shell>{children}</Shell>
+      </body>
+    </html>
+  );
+}

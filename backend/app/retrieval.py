@@ -1,0 +1,179 @@
+"""Lexical retrieval (BM25) over matter pages and authority passages.
+
+Authorization happens *before* this module is called: callers pass an already-authorized
+matter id, and every query here filters on tenant_id + matter_id. This is the MVP retriever;
+PostgreSQL FTS / pgvector hybrid retrieval can replace `_bm25` without changing callers.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .models import AuthorityPassage, Document, DocumentPage, LegalAuthority
+
+_TOKEN = re.compile(r"[a-z0-9\u0900-\u097f]+(?:[./][a-z0-9]+)*")
+STOPWORDS = set(
+    "a an the of and or to in on at for by with from as is are was were be been being that this these those it its "
+    "which who whom what when where why how did does do has have had not no any all such shall may can will would "
+    "said there their them they he she his her him i we you our your than then into upon under about".split()
+)
+PASSAGE_CHARS = 900
+
+
+def tokenize(text: str) -> list[str]:
+    return [t for t in _TOKEN.findall(text.lower()) if t not in STOPWORDS and len(t) > 1]
+
+
+@dataclass
+class Passage:
+    source_id: str  # stable id given to the model: e.g. "D:<doc>:<page>:<n>" or "A:<passage id>"
+    text: str
+    score: float = 0.0
+    meta: dict = field(default_factory=dict)
+
+
+def split_page(text: str) -> list[str]:
+    """Split page text into ~PASSAGE_CHARS chunks on paragraph/sentence boundaries."""
+    paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    chunks: list[str] = []
+    buf = ""
+    for p in paras:
+        if len(p) > PASSAGE_CHARS:
+            sentences = re.split(r"(?<=[.;:])\s+", p)
+        else:
+            sentences = [p]
+        for s in sentences:
+            if buf and len(buf) + len(s) > PASSAGE_CHARS:
+                chunks.append(buf)
+                buf = ""
+            buf = f"{buf}\n{s}".strip() if buf else s
+    if buf:
+        chunks.append(buf)
+    return chunks
+
+
+def _bm25(query: str, passages: list[Passage], k: int, k1: float = 1.5, b: float = 0.75) -> list[Passage]:
+    q_terms = tokenize(query)
+    if not q_terms or not passages:
+        return []
+    docs = [tokenize(p.text) for p in passages]
+    n = len(docs)
+    avgdl = sum(len(d) for d in docs) / n or 1.0
+    df: Counter[str] = Counter()
+    for d in docs:
+        df.update(set(d))
+    q_counts = Counter(q_terms)
+    phrase = query.strip().lower()
+    scored: list[Passage] = []
+    for p, d in zip(passages, docs):
+        tf = Counter(d)
+        s = 0.0
+        for term, qc in q_counts.items():
+            if term not in tf:
+                continue
+            idf = math.log(1 + (n - df[term] + 0.5) / (df[term] + 0.5))
+            s += qc * idf * (tf[term] * (k1 + 1)) / (tf[term] + k1 * (1 - b + b * len(d) / avgdl))
+        if len(phrase) > 6 and phrase in p.text.lower():
+            s *= 1.5  # exact phrase / citation match boost
+        if s > 0:
+            p.score = round(s, 4)
+            scored.append(p)
+    scored.sort(key=lambda p: p.score, reverse=True)
+    return scored[:k]
+
+
+def matter_passages(db: Session, tenant_id: str, matter_id: str, document_ids: list[str] | None = None) -> list[Passage]:
+    stmt = (
+        select(DocumentPage, Document.filename)
+        .join(Document, Document.id == DocumentPage.document_id)
+        .where(
+            DocumentPage.tenant_id == tenant_id,
+            DocumentPage.matter_id == matter_id,
+            Document.tenant_id == tenant_id,
+            Document.status == "ready",
+        )
+    )
+    if document_ids:
+        stmt = stmt.where(DocumentPage.document_id.in_(document_ids))
+    out: list[Passage] = []
+    for page, filename in db.execute(stmt).all():
+        for i, chunk in enumerate(split_page(page.text)):
+            out.append(
+                Passage(
+                    source_id=f"D:{page.document_id}:{page.page_number}:{i}",
+                    text=chunk,
+                    meta={
+                        "kind": "document",
+                        "document_id": page.document_id,
+                        "filename": filename,
+                        "page_number": page.page_number,
+                        "low_confidence": page.low_confidence,
+                    },
+                )
+            )
+    return out
+
+
+def search_matter(
+    db: Session, tenant_id: str, matter_id: str, query: str, k: int = 8, document_ids: list[str] | None = None
+) -> list[Passage]:
+    return _bm25(query, matter_passages(db, tenant_id, matter_id, document_ids), k)
+
+
+def search_authorities(
+    db: Session,
+    query: str,
+    k: int = 10,
+    authority_type: str | None = None,
+    court: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    current_only: bool = True,
+) -> list[Passage]:
+    stmt = select(AuthorityPassage, LegalAuthority).join(LegalAuthority, LegalAuthority.id == AuthorityPassage.authority_id)
+    if current_only:
+        stmt = stmt.where(LegalAuthority.is_current.is_(True))
+    if authority_type:
+        stmt = stmt.where(LegalAuthority.authority_type == authority_type)
+    if court:
+        stmt = stmt.where(LegalAuthority.court_or_issuer.ilike(f"%{court}%"))
+    if date_from:
+        stmt = stmt.where(LegalAuthority.decision_date >= date_from)
+    if date_to:
+        stmt = stmt.where(LegalAuthority.decision_date <= date_to)
+    passages = [
+        Passage(
+            source_id=f"A:{ap.id}",
+            text=ap.text,
+            meta={
+                "kind": "authority",
+                "authority_id": la.id,
+                "title": la.title,
+                "citation": la.citation,
+                "court_or_issuer": la.court_or_issuer,
+                "authority_type": la.authority_type,
+                "decision_date": la.decision_date,
+                "effective_date": la.effective_date,
+                "source_url": la.source_url,
+                "version": la.version,
+                "locator": ap.locator,
+                "page_number": ap.page_number,
+            },
+        )
+        for ap, la in db.execute(stmt).all()
+    ]
+    # Exact-citation lookups: boost passages whose authority citation matches the query.
+    hits = _bm25(query, passages, k * 3)
+    ql = query.lower().strip()
+    for p in hits:
+        cit = (p.meta.get("citation") or "").lower()
+        if cit and (cit in ql or ql in cit):
+            p.score *= 2
+    hits.sort(key=lambda p: p.score, reverse=True)
+    return hits[:k]

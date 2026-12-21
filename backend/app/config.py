@@ -1,0 +1,62 @@
+"""Runtime configuration, read from environment variables prefixed with VIDHI_."""
+
+from __future__ import annotations
+
+import secrets
+import warnings
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="VIDHI_", env_file=".env", extra="ignore")
+
+    env: str = "dev"  # dev | test | prod
+    database_url: str = "sqlite:///./data/vidhi.db"
+    storage_dir: Path = Path("./data/objects")
+
+    jwt_secret: str = ""
+    jwt_ttl_minutes: int = 60 * 12
+
+    # Comma-separated e-mails allowed to manage the shared public-law corpus and source registry.
+    platform_admins: str = ""
+
+    cors_origins: str = "http://localhost:3000"
+
+    max_upload_mb: int = 50
+    # Run ingestion in-process after upload. Set false and run `python -m app.worker` separately.
+    inline_worker: bool = True
+    ingestion_max_attempts: int = 3
+
+    # AI provider: "anthropic" or "offline" (deterministic, extractive; no model calls).
+    llm_provider: str = "anthropic"
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: str = "high"
+    # Server-side refusal fallback (beta). Disable if your platform does not support it.
+    llm_fallbacks: bool = True
+
+    retrieval_top_k: int = 8
+
+    @property
+    def platform_admin_emails(self) -> set[str]:
+        return {e.strip().lower() for e in self.platform_admins.split(",") if e.strip()}
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    if not s.jwt_secret:
+        if s.env == "prod":
+            raise RuntimeError("VIDHI_JWT_SECRET must be set in production")
+        warnings.warn("VIDHI_JWT_SECRET not set; using an ephemeral dev secret (tokens reset on restart)")
+        s.jwt_secret = secrets.token_urlsafe(48)
+    s.storage_dir.mkdir(parents=True, exist_ok=True)
+    if s.database_url.startswith("sqlite:///./"):
+        Path(s.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+    return s
