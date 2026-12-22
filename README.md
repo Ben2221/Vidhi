@@ -26,6 +26,7 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Case assistant: matter-scoped Q&A with verified file/page citations, conflicts, missing evidence, "not found" answers, feedback capture | Done |
 | Chronology: AI or rule-based extraction, source quote and page for every event, lawyer review (approve, edit, reject), manual events, candidate conflict flags | Done |
 | Legal research: source registry with rights fields, ingestion of authorities with versioning, passage search with filters, research notes with citation validation | Done |
+| Document comparison: any two documents in a matter (or a file and its previous version), paragraph-aligned across page breaks, word-level redline, moved paragraphs, material changes flagged (amounts, dates, numbers, "shall"/"may", "not"); saves as a draft report with Word export | Done |
 | Drafts: editable, approval workflow (editing an approved draft returns it to draft), Word (.docx) and markdown download | Done |
 | List of Dates and Events: the standard litigation synopsis, built without AI from lawyer-approved chronology entries, each row with its source page | Done |
 | Case review: whole-file scan for contradictions, missing evidence, likely opposing arguments and questions for the client, every point citation-checked; deterministic checks when offline | Done |
@@ -145,7 +146,7 @@ Set `VIDHI_STORAGE_BACKEND=s3` and `VIDHI_S3_BUCKET`, plus optionally `VIDHI_S3_
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 55 tests, no network
+cd backend && pytest -q          # 60 tests, no network
 VIDHI_TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/vidhi_test pytest -q   # same suite on PostgreSQL (wipes that database)
 cd frontend && npm run typecheck && npm run build
 ```

@@ -96,6 +96,12 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
         </div>
       )}
 
+      {docs.filter((d) => d.status === "ready").length > 1 && (
+        <div className="row">
+          <span className="grow" />
+          <Link href={`/matters/${matterId}/compare`}>Compare two documents</Link>
+        </div>
+      )}
       <div className="panel" style={{ padding: 0 }}>
         <table>
           <thead>
@@ -114,6 +120,14 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
                 <td>
                   {d.status === "ready" ? <Link href={`/matters/${matterId}/documents/${d.id}`}>{d.filename}</Link> : d.filename}
                   {d.version > 1 && <span className="badge" style={{ marginLeft: 6 }}>v{d.version}</span>}
+                  {d.version > 1 && d.status === "ready" && (() => {
+                    const prev = docs.filter((x) => x.filename === d.filename && x.version < d.version && x.status === "ready").sort((a, b) => b.version - a.version)[0];
+                    return prev ? (
+                      <Link href={`/matters/${matterId}/compare?old=${prev.id}&new=${d.id}`} className="small" style={{ marginLeft: 8 }}>
+                        Compare with v{prev.version}
+                      </Link>
+                    ) : null;
+                  })()}
                   <div className="mono muted" title="SHA-256 of the original file">
                     {d.sha256.slice(0, 16)}… · {(d.size_bytes / 1024).toFixed(0)} KB
                   </div>

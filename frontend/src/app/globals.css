@@ -87,3 +87,8 @@ mark { background: #fff1a8; padding: 0 1px; }
 .event { display: grid; grid-template-columns: 130px 1fr auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .event.conflict { background: var(--warn-soft); }
 .md { white-space: pre-wrap; font-family: inherit; line-height: 1.55; }
+
+.redline del { background: var(--bad-soft); color: var(--bad); text-decoration: line-through; }
+.redline ins { background: var(--ok-soft); color: var(--ok); text-decoration: none; }
+.redline { white-space: pre-wrap; line-height: 1.6; }
+.diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

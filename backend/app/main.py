@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import audit
 from .config import get_settings
 from .db import init_db
-from .routers import admin, auth, diary, documents, matters, research, workspace
+from .routers import admin, auth, compare, diary, documents, matters, research, workspace
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -56,7 +56,7 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok", "llm_provider": s.llm_provider}
 
-    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, research.router, admin.router):
+    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, compare.router, research.router, admin.router):
         app.include_router(r, prefix="/api")
     return app
 

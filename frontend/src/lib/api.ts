@@ -258,3 +258,20 @@ export type Draft = {
   created_at: string;
   updated_at: string;
 };
+
+export type CompareUnit = { text: string; page: number; end_page: number };
+export type CompareChange = {
+  kind: "changed" | "added" | "removed" | "moved";
+  old: CompareUnit | null;
+  new: CompareUnit | null;
+  segments: { op: "equal" | "insert" | "delete"; text: string }[];
+  material: string[];
+};
+export type CompareResult = {
+  old: { id: string; filename: string; version: number; label: string };
+  new: { id: string; filename: string; version: number; label: string };
+  summary: { changed: number; added: number; removed: number; moved: number; unchanged: number; material: number };
+  ocr_note: string | null;
+  changes: CompareChange[];
+  draft_id?: string;
+};
