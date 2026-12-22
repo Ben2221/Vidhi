@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit, ratelimit
+from .. import audit, metrics, ratelimit
 from ..db import get_db
 from ..deps import Ctx, get_ctx, require_tenant_admin
 from ..models import Membership, Tenant, User
@@ -32,26 +32,29 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     email = body.email.lower()
     ip = request.client.host if request.client else "unknown"
-    wait = max(ratelimit.account_failures.blocked_for(email), ratelimit.ip_failures.blocked_for(ip))
+    wait = max(ratelimit.account().blocked_for(email), ratelimit.ip().blocked_for(ip))
     if wait:
+        metrics.logins.inc("throttled")
         audit.record(db, tenant_id=None, actor_id=None, action="auth.login", resource_type="user", outcome="throttled",
                      detail={"reason": "too_many_failures"})
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed sign-in attempts. Try again later.",
                             {"Retry-After": str(int(wait) + 1)})
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
-        ratelimit.account_failures.hit(email)
-        ratelimit.ip_failures.hit(ip)
+        ratelimit.account().hit(email)
+        ratelimit.ip().hit(ip)
+        metrics.logins.inc("failure")
         audit.record(db, tenant_id=None, actor_id=None, action="auth.login", resource_type="user", outcome="failure",
                      detail={"reason": "bad_credentials"})
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid e-mail or password")
-    ratelimit.account_failures.clear(email)
+    ratelimit.account().clear(email)
     membership = db.scalar(
         select(Membership).where(Membership.user_id == user.id, Membership.status == "active").order_by(Membership.created_at)
     )
     if membership is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "No active organization membership")
     audit.record(db, tenant_id=membership.tenant_id, actor_id=user.id, action="auth.login", resource_type="user", resource_id=user.id)
+    metrics.logins.inc("success")
     return TokenOut(access_token=create_token(user.id, membership.tenant_id, user.token_version))
 
 

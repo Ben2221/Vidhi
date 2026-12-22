@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     platform_admins: str = ""
 
     cors_origins: str = "http://localhost:3000"
+    # Shared state for several API instances (login throttling). Unset: kept in process.
+    redis_url: str = ""
+    # Bearer token Prometheus must send to read /metrics. Unset: /metrics is disabled.
+    metrics_token: str = ""
+    log_format: str = "text"  # text | json
+
     # Public base URL of this API, used to build calendar subscription links.
     public_api_url: str = "http://localhost:8000/api"
 

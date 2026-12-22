@@ -131,7 +131,10 @@ os.environ.setdefault("ANTHROPIC_API_KEY", "")  # never hit the network from tes
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limits():
-    from app import ratelimit
+    from app import metrics, ratelimit
 
+    ratelimit.set_redis_client(None)
     ratelimit.reset_all()
+    metrics.reset_all()
     yield
+    ratelimit.set_redis_client(None)
