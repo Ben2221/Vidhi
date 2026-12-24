@@ -1,4 +1,4 @@
-# Local production-like stack: PostgreSQL, MinIO (S3), Redis, migrations, API, ingestion worker, web.
+# Local production-like stack: PostgreSQL, MinIO (S3), Redis, ClamAV, migrations, API, ingestion worker, web.
 #   cp .env.compose.example .env   # then set the secrets
 #   docker compose up --build
 # Web: http://localhost:3000   API: http://localhost:8000/docs   MinIO console: http://localhost:9001
@@ -19,6 +19,9 @@ x-backend-env: &backend-env
   VIDHI_LLM_PROVIDER: ${VIDHI_LLM_PROVIDER:-anthropic}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   VIDHI_REDIS_URL: redis://redis:6379/0
+  VIDHI_MALWARE_SCANNER: clamav
+  VIDHI_CLAMAV_HOST: clamav
+  VIDHI_MAX_UPLOAD_MB: ${VIDHI_MAX_UPLOAD_MB:-50}
   VIDHI_LOG_FORMAT: json
   VIDHI_METRICS_TOKEN: ${VIDHI_METRICS_TOKEN:-}
   VIDHI_AUTO_MIGRATE: "false"
@@ -70,6 +73,29 @@ services:
       interval: 5s
       retries: 20
 
+  clamav:
+    image: clamav/clamav:stable
+    # clamd's default stream limit (25 MB) is below the upload limit; a larger file gets no verdict
+    # and would wait in the queue forever. Set the limits from VIDHI_MAX_UPLOAD_MB (old lines are
+    # removed first, so restarts do not stack them), then start the image's own init.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed -i -E '/^(StreamMaxLength|MaxFileSize|MaxScanSize) /d' /etc/clamav/clamd.conf
+        printf 'StreamMaxLength %sM\nMaxFileSize %sM\nMaxScanSize %sM\n' "$${UPLOAD_MB}" "$${UPLOAD_MB}" "$$(($${UPLOAD_MB} * 4))" >> /etc/clamav/clamd.conf
+        exec /init
+    environment:
+      UPLOAD_MB: ${VIDHI_MAX_UPLOAD_MB:-50}
+    volumes: [clamdb:/var/lib/clamav]
+    healthcheck:
+      # The first start downloads signatures and can take several minutes.
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+
   migrate:
     build: ./backend
     command: ["alembic", "upgrade", "head"]
@@ -98,6 +124,7 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       minio-init: { condition: service_completed_successfully }
+      clamav: { condition: service_healthy }
 
   web:
     build:
@@ -111,3 +138,4 @@ services:
 volumes:
   pgdata:
   miniodata:
+  clamdb:

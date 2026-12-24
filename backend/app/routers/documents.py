@@ -92,6 +92,12 @@ def get_pages(matter_id: str, document_id: str, page: int | None = Query(default
 @router.get("/{document_id}/original")
 def download_original(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = _load_doc(db, ctx, matter_id, document_id)
+    if d.scan_status == "infected":
+        audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.download", resource_type="document",
+                     resource_id=d.id, outcome="denied", detail={"reason": "quarantined"})
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This file was quarantined by the malware scanner and cannot be downloaded")
+    if d.scan_status == "pending" and get_settings().malware_scanner not in ("", "none"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This file has not been scanned for malware yet")
     data = get_store().get(d.storage_key)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.download", resource_type="document", resource_id=d.id)
     safe = d.filename.replace('"', "")
@@ -104,7 +110,7 @@ def retry(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Ses
     d = _load_doc(db, ctx, matter_id, document_id, write=True)
     if d.status not in ("failed", "queued"):
         raise HTTPException(status.HTTP_409_CONFLICT, f"Document is {d.status}")
-    d.status, d.attempts = "queued", 0
+    d.status, d.attempts, d.next_attempt_at = "queued", 0, None
     db.commit()
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.retry", resource_type="document", resource_id=d.id)
     enqueue(d.id)

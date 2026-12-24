@@ -9,7 +9,7 @@ import { api, type Doc } from "@/lib/api";
 type Member = { user_id: string; email: string; name: string; role: string; status: string };
 type AuditRow = { id: string; actor_id: string | null; action: string; resource_type: string; resource_id: string | null; outcome: string; detail: object; created_at: string };
 type LegalSource = { id: string; name: string; canonical_url: string | null; access_method: string; terms_review_date: string | null; terms_reviewed_by: string | null; commercial_use: string; redistribution: string; attribution: string | null; notes: string | null };
-type Stats = { matters: number; documents: number; documents_failed: number; pages_low_confidence: number; ai_runs: Record<string, { count: number; total_latency_ms: number }>; ai_feedback: Record<string, number> };
+type Stats = { matters: number; documents: number; documents_failed: number; documents_quarantined: number; pages_low_confidence: number; ai_runs: Record<string, { count: number; total_latency_ms: number }>; ai_feedback: Record<string, number> };
 
 const TABS = ["Overview", "Team", "Court holidays", "Ingestion jobs", "Audit log", "Legal corpus"] as const;
 
@@ -47,7 +47,7 @@ function Overview() {
     <div className="stack">
       <div className="grid2">
         <div className="panel"><div className="muted small">Matters</div><h1>{s.matters}</h1></div>
-        <div className="panel"><div className="muted small">Documents</div><h1>{s.documents}</h1><div className="small">{s.documents_failed} failed · {s.pages_low_confidence} low-confidence pages</div></div>
+        <div className="panel"><div className="muted small">Documents</div><h1>{s.documents}</h1><div className="small">{s.documents_failed} failed · {s.documents_quarantined} quarantined · {s.pages_low_confidence} low-confidence pages</div></div>
       </div>
       <div className="panel">
         <h3 style={{ marginTop: 0 }}>AI usage</h3>
@@ -145,7 +145,11 @@ function Ingestion() {
           {docs.map((d) => (
             <tr key={d.id}>
               <td><Link href={`/matters/${d.matter_id}`}>{d.filename}</Link></td>
-              <td><span className={`badge ${d.status === "failed" ? "bad" : "warn"}`}>{d.status}</span></td>
+              <td>
+                <span className={`badge ${d.status === "failed" || d.status === "quarantined" ? "bad" : "warn"}`}>{d.status}</span>
+                {d.scan_detail && <div className="small">{d.scan_detail}</div>}
+                {d.next_attempt_at && d.status === "queued" && <div className="small muted">next try {new Date(d.next_attempt_at).toLocaleString("en-IN")}</div>}
+              </td>
               <td>{d.attempts}</td>
               <td className="small">{d.error}</td>
               <td>{d.status === "failed" && <button className="ghost" onClick={() => api(`/matters/${d.matter_id}/documents/${d.id}/retry`, { method: "POST" }).then(load)}>Retry</button>}</td>

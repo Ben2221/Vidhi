@@ -16,6 +16,9 @@ def main(poll_seconds: float = 2.0) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     if get_settings().auto_migrate:
         init_db()
+    from .ingestion.scan import warn_if_unscanned
+
+    warn_if_unscanned(log)
     log.info("worker started")
     while True:
         n = drain_queue()

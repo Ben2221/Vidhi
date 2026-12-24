@@ -119,7 +119,7 @@ class Document(TimestampMixin, Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     doc_type: Mapped[str] = mapped_column(String(60), default="unclassified")
     doc_type_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
-    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|processing|ready|failed
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|processing|ready|failed|quarantined
     error: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     page_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -129,6 +129,10 @@ class Document(TimestampMixin, Base):
     uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when a worker took the job
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # retry backoff
+    scan_status: Mapped[str] = mapped_column(String(12), default="pending")  # pending|clean|infected|skipped
+    scan_detail: Mapped[str | None] = mapped_column(String(200))  # signature name when infected
+    scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DocumentPage(Base):

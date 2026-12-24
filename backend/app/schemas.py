@@ -143,6 +143,9 @@ class DocumentOut(ORM):
     version: int
     created_at: datetime
     processed_at: datetime | None
+    scan_status: str
+    scan_detail: str | None
+    next_attempt_at: datetime | None
 
 
 class DocumentPatch(BaseModel):

@@ -116,6 +116,9 @@ export type Doc = {
   extracted_metadata: { case_numbers?: string[]; courts?: string[] };
   version: number;
   created_at: string;
+  scan_status: "pending" | "clean" | "infected" | "skipped";
+  scan_detail: string | null;
+  next_attempt_at: string | null;
 };
 
 export type Page = {

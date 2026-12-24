@@ -43,6 +43,7 @@ def stats(ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db
         "matters": count(Matter),
         "documents": count(Document),
         "documents_failed": count(Document, Document.status == "failed"),
+        "documents_quarantined": count(Document, Document.status == "quarantined"),
         "pages_low_confidence": db.scalar(select(func.coalesce(func.sum(Document.low_confidence_pages), 0)).where(Document.tenant_id == ctx.tenant_id)),
         "ai_runs": {w: {"count": c, "total_latency_ms": int(l or 0)} for w, c, l in ai_rows},
         "ai_feedback": dict(db.execute(select(AIExecution.review_status, func.count()).where(AIExecution.tenant_id == ctx.tenant_id)

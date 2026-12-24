@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     platform_admins: str = ""
 
     cors_origins: str = "http://localhost:3000"
+    # Malware scanning of uploads before any parsing: "none" or "clamav" (clamd over TCP).
+    malware_scanner: str = "none"
+    clamav_host: str = "localhost"
+    clamav_port: int = 3310
+    clamav_timeout_seconds: float = 30.0
+    # Failed ingestion retries wait base * 2^(attempt-1) seconds.
+    ingestion_retry_base_seconds: int = 30
+
     # Shared state for several API instances (login throttling). Unset: kept in process.
     redis_url: str = ""
     # Bearer token Prometheus must send to read /metrics. Unset: /metrics is disabled.

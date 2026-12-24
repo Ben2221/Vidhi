@@ -14,14 +14,18 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from sqlalchemy import delete, select, update
+from datetime import datetime, timedelta
 
+from sqlalchemy import delete, or_, select, update
+
+from .. import audit, metrics
 from ..config import get_settings
 from ..db import session_factory
 from ..models import AuthorityPassage, Document, DocumentPage, LegalAuthority, utcnow
 from ..storage import get_store
 from .classify import classify
 from .extract import PARSER_VERSION, extract
+from .scan import ScannerUnavailable, get_scanner
 
 log = logging.getLogger("vidhi.ingestion")
 
@@ -33,26 +37,63 @@ def _ext(filename: str) -> str:
     return "." + filename.rsplit(".", 1)[-1].lower()
 
 
-def _claim(db, document_id: str) -> bool:
+def _due(now: datetime):
+    return or_(Document.next_attempt_at.is_(None), Document.next_attempt_at <= now)
+
+
+def _claim(db, document_id: str, now: datetime | None = None) -> bool:
     """Atomically move queued -> processing so concurrent workers never process one document twice."""
+    now = now or utcnow()
     res = db.execute(
         update(Document)
-        .where(Document.id == document_id, Document.status == "queued")
-        .values(status="processing", attempts=Document.attempts + 1, error=None, claimed_at=utcnow())
+        .where(Document.id == document_id, Document.status == "queued", _due(now))
+        .values(status="processing", attempts=Document.attempts + 1, error=None, claimed_at=now, next_attempt_at=None)
     )
     db.commit()
     return res.rowcount == 1
 
 
-def process_document(document_id: str) -> None:
+def backoff(attempts: int) -> timedelta:
+    return timedelta(seconds=get_settings().ingestion_retry_base_seconds * 2 ** max(0, attempts - 1))
+
+
+def _scan(db, doc: Document, data: bytes, now: datetime) -> bool:
+    """Return True if the document may be parsed. Quarantines infected files."""
+    if doc.scan_status in ("clean", "skipped"):
+        return True
+    scanner = get_scanner()
+    if scanner is None:
+        doc.scan_status, doc.scanned_at = "skipped", now
+        return True
+    verdict = scanner.scan(data)  # ScannerUnavailable propagates: the caller requeues without parsing
+    doc.scanned_at = now
+    if verdict.clean:
+        doc.scan_status = "clean"
+        return True
+    doc.scan_status, doc.scan_detail = "infected", verdict.signature
+    doc.status, doc.error = "quarantined", f"Malware detected ({verdict.signature}). The file was not opened."
+    db.execute(delete(DocumentPage).where(DocumentPage.document_id == doc.id))
+    metrics.malware_detections.inc()
+    audit.record(db, tenant_id=doc.tenant_id, actor_id=None, action="document.quarantine", resource_type="document",
+                 resource_id=doc.id, detail={"matter_id": doc.matter_id, "signature": verdict.signature})
+    log.warning("quarantined document %s: %s", doc.id, verdict.signature)
+    return False
+
+
+def process_document(document_id: str, now: datetime | None = None) -> None:
+    now = now or utcnow()
     db = session_factory()()
     try:
-        if not _claim(db, document_id):
-            return  # already processed, being processed elsewhere, or failed permanently
+        if not _claim(db, document_id, now):
+            return  # already processed, being processed elsewhere, waiting for backoff, or failed permanently
         doc = db.get(Document, document_id)
         assert doc is not None
         try:
             data = get_store().get(doc.storage_key)
+            ok = _scan(db, doc, data, now)
+            db.commit()  # keep the verdict even if parsing fails below, so retries do not rescan
+            if not ok:
+                return
             pages = extract(_ext(doc.filename), data)
             db.execute(delete(DocumentPage).where(DocumentPage.document_id == doc.id))
             for p in pages:
@@ -79,6 +120,16 @@ def process_document(document_id: str) -> None:
             doc.status = "ready"
             doc.processed_at = utcnow()
             db.commit()
+        except ScannerUnavailable as exc:
+            # Not the document's fault: wait for the scanner without using up an attempt.
+            db.rollback()
+            doc = db.get(Document, document_id)
+            doc.status, doc.attempts = "queued", max(0, doc.attempts - 1)
+            doc.error = f"Waiting for the malware scanner ({exc})"[:2000]
+            doc.next_attempt_at = now + timedelta(seconds=get_settings().ingestion_retry_base_seconds)
+            metrics.scanner_errors.inc()
+            db.commit()
+            log.error("malware scanner unavailable for document %s: %s", document_id, exc)
         except Exception as exc:  # noqa: BLE001
             db.rollback()
             doc = db.get(Document, document_id)
@@ -88,8 +139,9 @@ def process_document(document_id: str) -> None:
             db.commit()
             log.exception("ingestion failed for document %s (attempt %s)", document_id, doc.attempts)
             if doc.attempts < get_settings().ingestion_max_attempts:
-                # Back to the queue; the worker (or an admin retry) picks it up again.
+                # Back to the queue after a growing pause; the worker (or an admin retry) picks it up again.
                 doc.status = "queued"
+                doc.next_attempt_at = now + backoff(doc.attempts)
                 db.commit()
     finally:
         db.close()
@@ -107,15 +159,22 @@ def enqueue(document_id: str) -> None:
 
 
 def _run_with_retries(document_id: str) -> None:
-    for _ in range(get_settings().ingestion_max_attempts):
+    """Inline (development) mode: wait out the backoff in this thread. Production uses the worker."""
+    import time
+
+    for _ in range(get_settings().ingestion_max_attempts + 5):
         process_document(document_id)
         db = session_factory()()
         try:
             doc = db.get(Document, document_id)
-            if doc is None or doc.status in ("ready", "failed"):
+            if doc is None or doc.status != "queued":
                 return
+            wait = doc.next_attempt_at
         finally:
             db.close()
+        if wait is not None:
+            wait = wait if wait.tzinfo else wait.replace(tzinfo=utcnow().tzinfo)
+            time.sleep(min(600.0, max(0.0, (wait - utcnow()).total_seconds())))
 
 
 def recover_stale(now=None) -> int:
@@ -145,16 +204,18 @@ def recover_stale(now=None) -> int:
         db.close()
 
 
-def drain_queue(limit: int = 50) -> int:
-    """Process queued documents synchronously. Used by the worker and by tests."""
-    recover_stale()
+def drain_queue(limit: int = 50, now: datetime | None = None) -> int:
+    """Process queued documents that are due. Used by the worker and by tests."""
+    now = now or utcnow()
+    recover_stale(now)
     db = session_factory()()
     try:
-        ids = db.scalars(select(Document.id).where(Document.status == "queued").limit(limit)).all()
+        ids = db.scalars(select(Document.id).where(Document.status == "queued", _due(now))
+                         .order_by(Document.created_at).limit(limit)).all()
     finally:
         db.close()
     for i in ids:
-        process_document(i)
+        process_document(i, now)
     return len(ids)
 
 

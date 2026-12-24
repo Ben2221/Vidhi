@@ -39,6 +39,7 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Administration: audit log, failed-ingestion view with retry, usage stats, team management | Done |
 | Evaluation benchmark: retrieval recall@k, fabricated-citation and "not found" gates, run in CI | Done (sample set; needs a lawyer-reviewed set) |
 | Account security: login throttling, password change that signs out other sessions, immediate effect of suspension | Done |
+| Malware scanning (ClamAV) before parsing; infected uploads quarantined and blocked from download; scanner outages hold documents in the queue; retries back off exponentially | Done |
 | Operations: login throttling shared across instances through Redis (keys hashed; fails open if Redis is down), `/health` and `/ready` (database, schema version, object storage, Redis), Prometheus `/metrics` behind a token, JSON access logs with route templates only, security headers | Done |
 | Operations: Alembic migrations, S3/MinIO storage with server-side encryption, Docker Compose stack, Postgres CI | Done |
 | Hybrid (vector) retrieval, SSO, client portal, court-status feeds, drafting templates | Not built yet (later roadmap phases) |
@@ -147,7 +148,7 @@ Set `VIDHI_STORAGE_BACKEND=s3` and `VIDHI_S3_BUCKET`, plus optionally `VIDHI_S3_
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 68 tests, no network
+cd backend && pytest -q          # 75 tests, no network
 VIDHI_TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/vidhi_test pytest -q   # same suite on PostgreSQL (wipes that database)
 cd frontend && npm run typecheck && npm run build
 ```
@@ -195,7 +196,8 @@ Metric labels and log lines carry route templates (`/api/matters/{matter_id}`), 
 
 - Run behind TLS. Use SSE-KMS keys for the bucket and enable bucket versioning and object lock if your retention policy requires it.
 - Store `VIDHI_JWT_SECRET` in a secrets manager. Consider OIDC/SSO and refresh tokens with short-lived access tokens.
-- Move ingestion to a managed queue (Celery, SQS or similar) with a dead-letter queue. Add malware scanning to uploads. (Documents left in `processing` by a crashed worker are already requeued after `VIDHI_INGESTION_STALE_MINUTES`, default 30.)
+- Run ClamAV (`VIDHI_MALWARE_SCANNER=clamav`, as the compose stack does) and keep its signatures updated. Scanning happens before any parser opens a file. Infected files are quarantined: nothing is extracted, the original cannot be downloaded, and a `document.quarantine` audit event is written. If clamd is down, documents wait in the queue (`vidhi_malware_scanner_errors_total` rises) instead of being opened unscanned. clamd's `StreamMaxLength` must be at least `VIDHI_MAX_UPLOAD_MB`, or large files wait forever with a "no verdict" error; the compose stack sets it (and `MaxFileSize`, `MaxScanSize`) from `VIDHI_MAX_UPLOAD_MB` at start, so set it yourself only when running clamd elsewhere. Quarantined documents are counted on the Administration overview.
+- Ingestion retries back off (30 s, 60 s, 120 s ... from `VIDHI_INGESTION_RETRY_BASE_SECONDS`) and stop after `VIDHI_INGESTION_MAX_ATTEMPTS`; failed documents are the dead-letter list in Administration, Ingestion jobs, with a manual retry. The queue is the documents table itself, claimed with a conditional update, so several workers can run safely. Move to a managed queue (SQS, Celery) only if throughput needs it.
 - The deadline calculator covers a short list of common periods. Have a practitioner check each rule, and load each court's published holiday list (Administration, Court holidays) before relying on it; without one only Sundays count as closed, and every result says so.
 - Calendar subscription links carry their secret in the URL. Vidhi's own access log records only the route template, and the Docker image turns uvicorn's access log off, but your reverse proxy or load balancer must also mask the path of `/api/calendar/feed/` in its logs. Serve the API over HTTPS (`VIDHI_PUBLIC_API_URL`).
 - Case review reads up to about 100k tokens of case file per run. Larger matters are reviewed in part, and the skipped documents are named in the result. Splitting reviews across very large files is future work.

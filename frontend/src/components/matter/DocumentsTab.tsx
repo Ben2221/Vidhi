@@ -10,8 +10,16 @@ const DOC_TYPES = [
 ];
 
 function statusBadge(d: Doc) {
-  const cls = d.status === "ready" ? "ok" : d.status === "failed" ? "bad" : "warn";
-  return <span className={`badge ${cls}`}>{d.status}</span>;
+  const cls = d.status === "ready" ? "ok" : d.status === "failed" || d.status === "quarantined" ? "bad" : "warn";
+  return (
+    <>
+      <span className={`badge ${cls}`}>{d.status}</span>
+      {d.scan_status === "clean" && <span className="badge ok" style={{ marginLeft: 4 }} title="Scanned for malware before it was opened">scanned</span>}
+      {d.status === "queued" && d.next_attempt_at && (
+        <div className="small muted">next try {new Date(d.next_attempt_at).toLocaleTimeString("en-IN")}</div>
+      )}
+    </>
+  );
 }
 
 export default function DocumentsTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -31,6 +32,9 @@ _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 async def lifespan(_: FastAPI):
     if get_settings().auto_migrate:
         init_db()
+    from .ingestion.scan import warn_if_unscanned
+
+    warn_if_unscanned(logging.getLogger("vidhi"))
     if get_settings().inline_worker:
         from .ingestion.pipeline import drain_queue
 

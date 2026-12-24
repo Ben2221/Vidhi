@@ -110,6 +110,8 @@ http_requests = Counter("vidhi_http_requests_total", "HTTP requests by route tem
 http_latency = Histogram("vidhi_http_request_duration_seconds", "HTTP request latency.", ("method", "route"))
 logins = Counter("vidhi_logins_total", "Sign-in attempts by outcome.", ("outcome",))
 ratelimit_errors = Counter("vidhi_ratelimit_backend_errors_total", "Rate-limit backend failures (throttling failed open).")
+malware_detections = Counter("vidhi_malware_detections_total", "Uploads quarantined by the malware scanner.")
+scanner_errors = Counter("vidhi_malware_scanner_errors_total", "Scans that got no verdict (scanner down or over its limit).")
 ai_requests = Counter("vidhi_ai_runs_total", "Recorded AI workflow runs by workflow and provider.", ("workflow", "provider"))
 
 
