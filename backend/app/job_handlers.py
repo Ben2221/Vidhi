@@ -10,12 +10,14 @@ from sqlalchemy.orm import Session
 
 from . import audit
 from .ai import evidence, judgments
+from .ai.documents import write_document
 from .ai.drafting import case_review
 from .ai.provider import ProviderUnavailable
 from .ai.workflows import answer_question, generate_chronology, research_note
 from .deps import Ctx, load_matter
 from .ingestion.authorities import ingest_authority
-from .models import Conversation, Document, Job, LegalAuthority
+from .models import Conversation, Document, DraftTemplate, Job, LegalAuthority
+from .templates import BUILT_IN, Template
 
 RESEARCH_FILTERS = ("authority_type", "court", "date_from", "date_to", "as_of")
 
@@ -60,6 +62,31 @@ def research(db: Session, ctx: Ctx, matter_id: str | None, params: dict[str, Any
     r = research_note(db, ctx, params["question"], m, {k: params[k] for k in RESEARCH_FILTERS if params.get(k)})
     _audit(db, ctx, "ai.research_note", "draft", r["draft_id"], matter_id=matter_id, validation=r["validation"])
     return r
+
+
+def document(db: Session, ctx: Ctx, matter_id: str, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    m = load_matter(db, ctx, matter_id, write=True)
+    template = load_template(db, ctx, params["kind"], params.get("template_id"))
+    ids = list(dict.fromkeys(params.get("authority_ids") or []))
+    authorities = db.scalars(select(LegalAuthority).where(LegalAuthority.id.in_(ids), LegalAuthority.status == "ready")).all()
+    if len(authorities) != len(ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Authority not found")
+    r = write_document(db, ctx, m, template, acting_for=params.get("acting_for") or "", details=params.get("details"),
+                       instructions=params.get("instructions"), authorities=list(authorities))
+    _audit(db, ctx, "ai.document", "draft", r["draft_id"], matter_id=m.id, kind=template.kind, template_id=template.id or "built-in",
+           validation=r["validation"])
+    return r
+
+
+def load_template(db: Session, ctx: Ctx, kind: str, template_id: str | None) -> Template:
+    if not template_id:
+        if kind not in BUILT_IN:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Template not found")
+        return BUILT_IN[kind]
+    t = db.scalar(select(DraftTemplate).where(DraftTemplate.id == template_id, DraftTemplate.tenant_id == ctx.tenant_id))
+    if t is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Template not found")
+    return Template(t.kind, t.name, t.body, t.id)
 
 
 def judgment_summary(db: Session, ctx: Ctx, matter_id: str | None, params: dict[str, Any], progress=None) -> dict[str, Any]:
@@ -126,6 +153,7 @@ HANDLERS = {
     "chronology": _ai(chronology),
     "case_review": _ai(review),
     "research_note": _ai(research),
+    "document": _ai(document),
     "facts": _ai(facts),
     "evidence_map": _ai(evidence_map),
     "statement_comparison": _ai(statement_comparison),

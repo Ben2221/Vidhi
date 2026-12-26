@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Statements, ValidationBadge } from "@/components/Grounded";
 import JobStatus from "@/components/JobStatus";
+import WriteDocument from "@/components/matter/WriteDocument";
 import { api, runJob, type Draft, type Job, type Statement, type Validation } from "@/lib/api";
 
 type Review = {
@@ -35,6 +36,15 @@ const KIND_LABEL: Record<string, string> = {
   evidence_matrix: "Evidence matrix",
   case_comparison: "Case comparison",
   comparison: "Document comparison",
+  legal_notice: "Legal notice",
+  reply_notice: "Reply to notice",
+  petition: "Plaint or petition",
+  written_statement: "Written statement",
+  affidavit: "Affidavit",
+  application: "Application",
+  submissions: "Written submissions",
+  memo: "Memorandum",
+  brief: "Case brief",
 };
 
 export default function DraftingTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {
@@ -108,6 +118,7 @@ export default function DraftingTab({ matterId, canEdit }: { matterId: string; c
           </div>
         </div>
       )}
+      {canEdit && <WriteDocument matterId={matterId} />}
       {error && <div className="error">{error}</div>}
 
       {review && (

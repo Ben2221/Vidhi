@@ -94,13 +94,13 @@ Findings are worded as possible inconsistencies. Vidhi never concludes fraud, pe
 
 ## Phase 4: Drafting
 
-1. Draft versions, with comparison between any two (reusing `compare.py`).
-2. Templates per firm, starting with legal notice, reply to notice, and one application type chosen with pilot advocates.
-3. Generation from approved facts and verified authorities only. Missing details become visible placeholders.
-4. Citation check repeated after each edit and before approval.
-5. Formatted Word output, then PDF.
+1. Done: draft versions, with comparison between any two (reusing `compare.py`). An edit made on an outdated copy is refused.
+2. Done: templates per firm, with nine built-in ones to copy (notice, reply, plaint or petition, written statement, affidavit, application, submissions, memorandum, brief). The built-in templates give structure only, name no provision, and have not been reviewed by an advocate.
+3. Done: generation from approved facts, approved events, the advocate's instructions and the authorities they choose. Missing details become visible "[TO FILL: ...]" marks.
+4. Done: checks repeated after each edit and before approval: open placeholders, citations, quotations, dates and figures against the cited source. Approving with open points needs a second confirmation, which is recorded.
+5. Done: formatted Word output, and a clean copy once approved. PDF is made with the browser's print dialog, which sets every Indian script correctly and needs no extra library; there is no PDF from the API.
 
-**Exit criteria:** no unsupported fact enters a draft unmarked; advocates report that editing takes less time than drafting from scratch.
+**Exit criteria:** no unsupported fact enters a draft unmarked; advocates report that editing takes less time than drafting from scratch. The first is met by the checks above, within what rules can detect. The second needs pilot advocates, and generation has not been run with the live model.
 
 ## Phase 5: Client intake
 

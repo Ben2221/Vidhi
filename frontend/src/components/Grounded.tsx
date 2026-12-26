@@ -78,7 +78,7 @@ export function Sources({ sources, matterId }: { sources: Source[]; matterId: st
       <div className="stack" style={{ marginTop: 8 }}>
         {sources.map((s) => {
           const href = citationHref(matterId, s);
-          const name = s.kind === "document" ? `${s.filename}, ${place(s.filename, s.page_number)}` : `${s.title} - ${s.citation ?? "citation unknown"} - ${s.locator}`;
+          const name = s.kind === "statement" ? s.title : s.kind === "document" ? `${s.filename}, ${place(s.filename, s.page_number)}` : `${s.title} - ${s.citation ?? "citation unknown"} - ${s.locator}`;
           return (
             <div key={s.label} className="source">
               <div className="row small">

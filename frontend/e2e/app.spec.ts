@@ -190,3 +190,52 @@ test("evidence: facts, a link to a page, and statements that differ", async ({ p
   await expect(page.getByText("Evidence matrix").first()).toBeVisible();
   await expect(page.getByText("reply.pdf").first()).toBeVisible();
 });
+
+test("drafting: write, edit, compare versions, approve with open points, print a clean copy", async ({ page }) => {
+  await register(page);
+  await newMatter(page, "Himgiri v. Sutlej Knits");
+  await tab(page, "Evidence");
+  await page.getByRole("button", { name: "Add fact" }).click();
+  await page.getByLabel("Fact", { exact: true }).fill("Invoice HY/2231 for Rs. 4,00,000 fell due on 30 September 2022.");
+  await page.getByRole("button", { name: "Save fact" }).click();
+  await expect(page.getByTestId("fact")).toHaveCount(1);
+
+  await tab(page, "Drafting");
+  await page.getByText(/Details only you know/).click();
+  await page.getByLabel("Subject").fill("Unpaid invoice");
+  await page.getByRole("button", { name: "Write draft" }).click();
+  await expect(page.getByRole("heading", { name: /^Legal notice - / })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Unpaid invoice")).toBeVisible();
+  await expect(page.locator(".document")).toContainText("1. Invoice HY/2231 for Rs. 4,00,000 fell due on 30 September 2022. [S1]");
+  await expect(page.getByTestId("issues")).toContainText("To fill in: Date of the notice");
+
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Text").fill("# LEGAL NOTICE\n\n1. Invoice HY/2231 for Rs. 5,00,000 fell due on 30 September 2022. [S1]\n\n2. Pay within fifteen days.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByTestId("issues")).toContainText("Figure not in the quoted text: Rs. 5,00,000");
+  await page.getByText("Earlier versions (1)").click();
+  await page.getByRole("button", { name: "Compare with now" }).click();
+  await expect(page.getByText("Version 1 compared with version 2")).toBeVisible();
+  await expect(page.locator(".redline del").first()).toBeVisible();
+
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("button", { name: "Approve anyway" }).click();
+  await expect(page.getByText("approved by advocate")).toBeVisible();
+  await page.getByRole("button", { name: "Clean copy" }).click();
+  await expect(page.locator(".document")).not.toContainText("[S1]");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".topbar")).toBeHidden();
+  await expect(page.getByTestId("issues")).toBeHidden();
+  await expect(page.locator(".document")).toContainText("Pay within fifteen days.");
+  await page.emulateMedia({ media: "screen" });
+
+  await page.goto("/templates");
+  await page.getByRole("row", { name: /^Affidavit/ }).getByRole("button", { name: "Copy" }).click();
+  await page.getByLabel("Text").fill("# AFFIDAVIT\n\n{{judge}}");
+  await page.getByRole("button", { name: "Save template" }).click();
+  await expect(page.locator(".error")).toContainText("Unknown field: {{judge}}");
+  await page.getByLabel("Text").fill("# AFFIDAVIT\n\n{{facts: What the deponent saw}}");
+  await page.getByRole("button", { name: "Save template" }).click();
+  await expect(page.getByRole("row", { name: /^Our affidavit/ })).toBeVisible();
+});

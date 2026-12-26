@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 function inline(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(\*\*[^*]+\*\*|_[^_]+_)/g;
+  const re = /(\*\*[^*]+\*\*|(?<!\w)_[^_]+_(?!\w))/g; // the underscores in a file name are not italics
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -74,8 +74,8 @@ export default function Markdown({ source }: { source: string }) {
       blocks.push(<ul key={key}>{items.map((it, j) => <li key={j}>{inline(it, `${key}-${j}`)}</li>)}</ul>);
       continue;
     }
-    const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|\||>|\s*[-*]\s)/.test(lines[i])) para.push(lines[i++]);
+    const para = [lines[i++]]; // always takes one line, even one that only looks like a table
+    while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|\||>|\s*[-*]\s|\d+\.\s)/.test(lines[i])) para.push(lines[i++]);
     blocks.push(<p key={key}>{inline(para.join(" "), key)}</p>);
   }
   return <div>{blocks}</div>;

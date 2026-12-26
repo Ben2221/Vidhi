@@ -13,7 +13,7 @@ export function setToken(token: string | null) {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public code: string | null = null) {
+  constructor(public status: number, message: string, public code: string | null = null, public detail: unknown = null) {
     super(message);
   }
 }
@@ -54,7 +54,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     if ((code === "mfa_setup" || code === "verify_email") && window.location.pathname !== "/account") {
       window.location.href = `/account?needs=${code}`;
     }
-    throw new ApiError(res.status, detail(parsed, `${res.status} ${res.statusText}`), code);
+    throw new ApiError(res.status, detail(parsed, `${res.status} ${res.statusText}`), code, (parsed as { detail?: unknown } | null)?.detail);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -331,6 +331,7 @@ export type Draft = {
   content: string;
   sources: Source[];
   status: string;
+  version: number;
   created_at: string;
   updated_at: string;
 };
@@ -393,3 +394,7 @@ export type Finding = {
   review_status: string;
   note: string | null;
 };
+
+export type Template = { id: string | null; kind: string; name: string; body: string; asks: string[]; built_in: boolean };
+export type DraftIssue = { kind: string; text: string; where: string };
+export type DraftVersion = { number: number; title: string; status: string; until: string | null; replaced_by: string | null };

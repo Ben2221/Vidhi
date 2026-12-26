@@ -554,6 +554,7 @@ class DraftOut(ORM):
     sources: list[Any]
     status: str
     ai_execution_id: str | None
+    version: int
     created_at: datetime
     updated_at: datetime
 
@@ -562,6 +563,23 @@ class DraftPatch(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     content: str | None = None
     status: Literal["draft", "approved"] | None = None
+    base_version: int | None = None  # the version that was edited or read; a mismatch is refused
+    confirm_issues: bool = False  # approve although the checks found something
+
+
+class TemplateIn(BaseModel):
+    kind: str = Field(max_length=30)
+    name: str = Field(min_length=2, max_length=200)
+    body: str = Field(min_length=10, max_length=60_000)
+
+
+class DocumentIn(BaseModel):
+    kind: str = Field(max_length=30)
+    template_id: str | None = None
+    acting_for: Literal["claimant", "defendant", ""] = ""
+    details: dict[str, str] = Field(default={}, max_length=60)
+    instructions: str | None = Field(default=None, max_length=8000)
+    authority_ids: list[str] = Field(default=[], max_length=12)
 
 
 # --- corpus ---

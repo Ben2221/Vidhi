@@ -3,28 +3,8 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, ApiError, place, type CompareChange, type CompareResult, type Doc } from "@/lib/api";
-
-const KIND_BADGE: Record<string, string> = { changed: "warn", added: "ok", removed: "bad", moved: "" };
-
-function Side({ change, side }: { change: CompareChange; side: "old" | "new" }) {
-  const unit = change[side];
-  if (!unit) return <div className="muted small">{side === "old" ? "Not in the earlier document" : "Not in the later document"}</div>;
-  if (change.kind !== "changed") return <div className="redline">{change.kind === "removed" ? <del>{unit.text}</del> : change.kind === "added" ? <ins>{unit.text}</ins> : unit.text}</div>;
-  const drop = side === "old" ? "insert" : "delete";
-  return (
-    <div className="redline">
-      {change.segments
-        .filter((s) => s.op !== drop)
-        .map((s, i) => (
-          <span key={i}>
-            {i > 0 && " "}
-            {s.op === "equal" ? s.text : s.op === "delete" ? <del>{s.text}</del> : <ins>{s.text}</ins>}
-          </span>
-        ))}
-    </div>
-  );
-}
+import Redline from "@/components/Redline";
+import { api, ApiError, place, type CompareResult, type Doc } from "@/lib/api";
 
 export default function ComparePage() {
   const { id } = useParams<{ id: string }>();
@@ -118,24 +98,14 @@ export default function ComparePage() {
             <div>Later: {result.new.label}</div>
           </div>
           {shown.map((c, i) => (
-            <div key={i} className="panel stack">
-              <div className="row">
-                <span className={`badge ${KIND_BADGE[c.kind]}`}>{c.kind}</span>
-                {c.material.map((m, j) => (
-                  <span key={j} className="badge bad">{m}</span>
-                ))}
-              </div>
-              <div className="diff-grid">
-                <div>
-                  {c.old && <Link className="small" href={viewer(result.old.id, c.old.page, c.old.text)}>{place(result.old.filename, c.old.page, c.old.end_page)}</Link>}
-                  <Side change={c} side="old" />
-                </div>
-                <div>
-                  {c.new && <Link className="small" href={viewer(result.new.id, c.new.page, c.new.text)}>{place(result.new.filename, c.new.page, c.new.end_page)}</Link>}
-                  <Side change={c} side="new" />
-                </div>
-              </div>
-            </div>
+            <Redline
+              key={i}
+              change={c}
+              where={(side) => {
+                const unit = c[side];
+                return unit && <Link className="small" href={viewer(result[side].id, unit.page, unit.text)}>{place(result[side].filename, unit.page, unit.end_page)}</Link>;
+              }}
+            />
           ))}
           {shown.length === 0 && <div className="panel muted">{result.changes.length ? "No material changes." : "No differences found in the extracted text."}</div>}
         </>

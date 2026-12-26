@@ -126,7 +126,7 @@ RESEARCH_SCHEMA = {
 # --- helpers ---------------------------------------------------------------------------
 
 
-_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus|earlier|template|facts?)\b)", re.IGNORECASE)
+_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus|earlier|template|facts?|parts)\b)", re.IGNORECASE)
 
 
 def _safe(text: str) -> str:
@@ -151,6 +151,8 @@ def _source_header(p: Passage) -> str:
         flag = " (low-confidence OCR)" if m.get("low_confidence") else ""
         version = f' version="{m["version"]}" replaced_by_newer_version="yes"' if m.get("superseded") else ""
         return f'file="{_attr(m["filename"])}" page="{m["page_number"]}"{version}{flag}'
+    if m.get("kind") == "statement":
+        return f'stated="{_attr(m.get("title"))}"'
     return (
         f'authority="{_attr(m.get("title"))}" citation="{_attr(m.get("citation") or "unknown")}" '
         f'court_or_issuer="{_attr(m.get("court_or_issuer") or "unknown")}" type="{_attr(m.get("authority_type"))}" '
@@ -556,6 +558,8 @@ def sources_md(by_label: dict[str, Passage]) -> list[str]:
                 f"(v{m.get('version')}{', since replaced by a later version' if m.get('superseded') else ''})"
                 + (f" - {m['source_url']}" if m.get("source_url") else "")
             )
+        elif m.get("kind") == "statement":
+            lines.append(f"- [{lbl}] {m.get('title')}")
         else:
             lines.append(f"- [{lbl}] {m.get('filename')}, {place(m.get('filename'), m.get('page_number'), long=True)}"
                          + (f" (older version, v{m.get('version')})" if m.get("superseded") else ""))

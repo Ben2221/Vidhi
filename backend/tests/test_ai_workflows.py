@@ -179,7 +179,9 @@ def test_research_note_is_draft_with_validated_sources(client, register, pdf, in
     assert "DRAFT" in r["markdown"] and "[Unsupported - verify before use]" in r["markdown"]
     draft = user.get(f"/api/drafts/{r['draft_id']}").json()
     assert draft["status"] == "draft"
-    approved = user.patch(f"/api/drafts/{r['draft_id']}", json={"status": "approved"}).json()
+    refused = user.patch(f"/api/drafts/{r['draft_id']}", json={"status": "approved"})
+    assert refused.status_code == 409 and refused.json()["detail"]["issues"][0]["kind"] == "unsupported"
+    approved = user.patch(f"/api/drafts/{r['draft_id']}", json={"status": "approved", "confirm_issues": True}).json()
     assert approved["status"] == "approved"
     edited = user.patch(f"/api/drafts/{r['draft_id']}", json={"content": "changed"}).json()
     assert edited["status"] == "draft"  # edits require re-approval

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from .. import audit, citations, job_handlers, jobs
+from .. import audit, citations, drafts, job_handlers, jobs
 from ..ai.judgments import stored_summary, summary_view
 from ..config import get_settings
 from ..db import get_db
@@ -57,7 +57,7 @@ def create_note(body: ResearchIn, response: Response, background: bool = False, 
     return JobOut.model_validate(jobs.start(db, ctx, "research_note", params, body.matter_id))
 
 
-def _load_draft(db: Session, ctx: Ctx, draft_id: str, write: bool = False) -> Draft:
+def load_draft(db: Session, ctx: Ctx, draft_id: str, write: bool = False) -> Draft:
     d = db.scalar(select(Draft).where(Draft.id == draft_id, Draft.tenant_id == ctx.tenant_id))
     if d is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Draft not found")
@@ -66,6 +66,12 @@ def _load_draft(db: Session, ctx: Ctx, draft_id: str, write: bool = False) -> Dr
     elif d.created_by != ctx.user_id and not ctx.is_tenant_admin:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Draft not found")
     return d
+
+
+def clean_text(d: Draft) -> str:
+    if d.status != "approved":
+        raise HTTPException(status.HTTP_409_CONFLICT, "A clean copy is available once an advocate has approved the draft")
+    return drafts.clean(d.content)
 
 
 @router.get("/drafts", response_model=list[DraftOut])
@@ -83,41 +89,53 @@ def list_drafts(matter_id: str | None = None, ctx: Ctx = Depends(get_ctx), db: S
 
 @router.get("/drafts/{draft_id}", response_model=DraftOut)
 def get_draft(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    return _load_draft(db, ctx, draft_id)
+    return load_draft(db, ctx, draft_id)
 
 
 @router.get("/drafts/{draft_id}/export.docx")
-def export_draft_docx(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+def export_draft_docx(draft_id: str, clean: bool = False, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     from ..export_docx import markdown_to_docx
 
-    d = _load_draft(db, ctx, draft_id)
-    data = markdown_to_docx(d.title, d.content)
+    d = load_draft(db, ctx, draft_id)
+    data = markdown_to_docx(d.title, clean_text(d) if clean else d.content, header="" if d.status == "approved" else "DRAFT - not approved")
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.export", resource_type="draft",
-                 resource_id=d.id, detail={"format": "docx"})
+                 resource_id=d.id, detail={"format": "docx", "clean": clean, "version": d.version})
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={"Content-Disposition": content_disposition(f"{safe_filename(d.title, 'draft', 80)}.docx")})
 
 
 @router.patch("/drafts/{draft_id}", response_model=DraftOut)
 def update_draft(draft_id: str, body: DraftPatch, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    d = _load_draft(db, ctx, draft_id, write=True)
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None and v != getattr(d, k)}
+    d = load_draft(db, ctx, draft_id, write=True)
+    db.refresh(d, with_for_update=True)  # one edit at a time, so that no version is lost
+    if body.base_version is not None and body.base_version != d.version:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Someone changed this draft after you opened it. Copy your text, reload the page and try again.")
+    sent = body.model_dump(exclude_unset=True, exclude={"base_version", "confirm_issues"})
+    changes = {k: v for k, v in sent.items() if v is not None and v != getattr(d, k)}
     if "status" in changes:
         require_approver(ctx, "approve a draft or withdraw its approval")
+    if {"title", "content"} & set(changes):
+        drafts.keep_version(db, d, ctx.user_id)
     for k, v in changes.items():
         setattr(d, k, v)
     if changes and body.status != "approved":
         d.status = "draft"  # any edit needs fresh approval
+    found = []
+    if changes.get("status") == "approved" and (found := drafts.issues(db, d)) and not body.confirm_issues:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "draft_issues", "message": f"The checks found {len(found)} point(s) to settle before approval.", "issues": found})
     if changes:
         d.approved_by = ctx.user_id if d.status == "approved" else None
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.update", resource_type="draft",
-                 resource_id=d.id, detail={"fields": sorted(changes)})
+                 resource_id=d.id, detail={"fields": sorted(changes), "version": d.version, **({"issues_accepted": len(found)} if found else {})})
     return d
 
 
 @router.delete("/drafts/{draft_id}", status_code=204)
 def delete_draft(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    d = _load_draft(db, ctx, draft_id, write=True)
+    d = load_draft(db, ctx, draft_id, write=True)
+    if d.status == "approved":
+        require_approver(ctx, "delete an approved draft")
     db.delete(d)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.delete", resource_type="draft", resource_id=draft_id)
 

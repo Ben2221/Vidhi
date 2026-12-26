@@ -92,3 +92,17 @@ mark { background: #fff1a8; padding: 0 1px; }
 .redline ins { background: var(--ok-soft); color: var(--ok); text-decoration: none; }
 .redline { white-space: pre-wrap; line-height: 1.6; }
 .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* Drafts are saved as PDF through the browser, which sets every Indian script correctly. */
+.print-only { display: none; }
+@media print {
+  @page { size: A4; margin: 25mm 25mm 25mm 35mm; @bottom-center { content: counter(page); } }
+  body, :root { background: #fff; }
+  .topbar, .no-print { display: none !important; }
+  .print-only { display: block; text-align: center; }
+  .page { max-width: none; padding: 0; }
+  .document { border: 0; padding: 0; font: 12pt/1.5 "Times New Roman", "Nirmala UI", "Noto Serif Devanagari", serif; }
+  .document h2 { text-align: center; font-size: 14pt; }
+  .document h3 { font-size: 12pt; break-after: avoid; }
+  .document tr { break-inside: avoid; }
+}
