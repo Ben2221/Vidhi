@@ -1,7 +1,7 @@
 """Compares the diary with a court data source, if the operator has one it is permitted to use.
 
-None is configured by default, and Vidhi does not collect data from court websites. The one adapter here reads a JSON file
-that the operator obtains lawfully, for example from a licensed provider. Whatever a source says is a suggestion with the
+None is configured by default, and Vidhi does not collect data from court websites. The adapter here reads a JSON file that
+the operator obtains lawfully, for example from a licensed provider; ecourtsindia.py reads a paid API. Whatever a source says is a suggestion with the
 source's name and time beside it, never a confirmed date, and a source that fails or falls silent is shown as such.
 
     {"generated_at": "2026-12-26T06:00:00+05:30",
@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -42,12 +43,14 @@ class Listing:
     purpose: str | None = None
     status: str | None = None
     orders: list[dict[str, str]] = field(default_factory=list)
+    warning: str | None = None  # why this may be out of date
 
 
 class CourtSource(Protocol):
     name: str
+    by_cnr: bool  # whether cases are found by CNR, or by court and case number
 
-    def find(self, court: str, case_number: str) -> Listing | None: ...
+    def find(self, court: str | None, case_number: str | None, cnr: str | None) -> Listing | None: ...
 
 
 def _key(text: str | None) -> str:
@@ -62,10 +65,12 @@ def _iso(value: Any) -> str | None:
 
 
 class FileSource:
+    by_cnr = False
+
     def __init__(self, name: str, path: Path, max_age_hours: int):
         self.name, self.path, self.max_age = name, path, timedelta(hours=max_age_hours)
 
-    def find(self, court: str, case_number: str) -> Listing | None:
+    def find(self, court: str | None, case_number: str | None, cnr: str | None = None) -> Listing | None:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             as_of = datetime.fromisoformat(data["generated_at"])
@@ -98,6 +103,10 @@ def get_source() -> CourtSource | None:
     s = get_settings()
     if _override is not None or s.court_source == "off":
         return _override
+    if s.court_source == "ecourtsindia":
+        from .ecourtsindia import EcourtsIndiaSource
+
+        return EcourtsIndiaSource(s.ecourtsindia_api_key, s.court_source_name, s.court_source_max_age_hours)
     return FileSource(s.court_source_name, Path(s.court_source_path), s.court_source_max_age_hours)
 
 
@@ -113,22 +122,30 @@ def notify(db: Session, m: Matter, kind: str, text: str) -> None:
         db.add(Notification(tenant_id=m.tenant_id, user_id=user_id, matter_id=m.id, kind=kind, text=text))
 
 
+def ready(m: Matter, source: CourtSource | None) -> bool:
+    """Whether the matter holds what this source needs to find the case."""
+    return bool(m.cnr) if source and source.by_cnr else bool(m.court and m.case_number)
+
+
 def check(db: Session, m: Matter, watch: CourtWatch, source: CourtSource) -> None:
     now = datetime.now(timezone.utc)
     watch.last_tried_at = now
     try:
-        if not m.court or not m.case_number:
-            raise SourceProblem("Enter the court and the case number of this matter first.")
-        listing = source.find(m.court, m.case_number)
+        if not ready(m, source):
+            raise SourceProblem(f"Enter the {'CNR' if source.by_cnr else 'court and the case number'} of this matter first.")
+        listing = source.find(m.court, m.case_number, m.cnr)
     except SourceProblem as exc:
         if watch.last_error is None:
             notify(db, m, "source_failed", f"{source.name} could not be checked. {exc} Dates may have changed: check the court's own cause list.")
         watch.last_error = str(exc)
         return
-    watch.last_error, watch.last_ok_at, watch.source_name = None, now, source.name
+    if listing and listing.warning and watch.last_error is None:
+        notify(db, m, "source_failed", f"{listing.warning} Dates may have changed: check the court's own cause list.")
+    watch.last_error = listing.warning if listing else None
+    watch.last_ok_at, watch.source_name = now, source.name
     if listing is None:
         if watch.found is not False:
-            notify(db, m, "source_no_case", f"{source.name} does not list this case. Check the court and case number.")
+            notify(db, m, "source_no_case", f"{source.name} does not list this case. Check the {'CNR' if source.by_cnr else 'court and case number'}.")
         watch.found, watch.listing, watch.as_of = False, {}, None
         return
     before = watch.listing or {}
@@ -154,11 +171,18 @@ def check(db: Session, m: Matter, watch: CourtWatch, source: CourtSource) -> Non
         notify(db, m, "date_changed", f"{source.name} no longer lists the hearing on {before['next_date']}. It now shows {listing.next_date or 'no date'}.")
     if before and before.get("status") != listing.status:
         notify(db, m, "status_changed", f"{source.name} now shows the status \u201c{listing.status or 'not given'}\u201d.")
-    known = {(o.order_date or "", o.title) for o in db.scalars(select(CourtOrder).where(CourtOrder.matter_id == m.id, CourtOrder.origin == "court_source"))}
+    known = Counter((o.order_date or "", o.title) for o in db.scalars(select(CourtOrder).where(CourtOrder.matter_id == m.id, CourtOrder.origin == "court_source")))
+    new = []
     for o in listing.orders:
-        if (o["date"], o["title"]) not in known:
+        known[(o["date"], o["title"])] -= 1
+        if known[(o["date"], o["title"])] < 0:  # two orders of one day can have the same title
+            new.append(o)
             db.add(CourtOrder(tenant_id=m.tenant_id, matter_id=m.id, order_date=o["date"] or None, title=o["title"], origin="court_source",
                               source_name=source.name, source_as_of=listing.as_of, created_by="court_source"))
+    if len(new) > 3:  # the first check of an old case
+        notify(db, m, "new_order", f"{source.name} lists {len(new)} orders that were not known here, the latest of {max(o['date'] for o in new) or 'no date'}. They are under Orders.")
+    else:
+        for o in new:
             notify(db, m, "new_order", f"{source.name} lists an order: {o['title']} {o['date']}. Obtain the copy and add it to the matter.")
 
 

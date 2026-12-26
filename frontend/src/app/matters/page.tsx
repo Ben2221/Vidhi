@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, parseParties, type Matter } from "@/lib/api";
 
-const EMPTY = { title: "", court: "", case_number: "", practice_area: "", jurisdiction: "", description: "", parties: "" };
+const EMPTY = { title: "", court: "", case_number: "", cnr: "", practice_area: "", jurisdiction: "", description: "", parties: "" };
 
 export default function MattersPage() {
   const [matters, setMatters] = useState<Matter[]>([]);
@@ -68,6 +68,10 @@ export default function MattersPage() {
             <div>
               <label>Case number</label>
               <input value={form.case_number} onChange={set("case_number")} placeholder="CS (COMM) 123/2023" />
+            </div>
+            <div>
+              <label htmlFor="cnr">CNR</label>
+              <input id="cnr" value={form.cnr} onChange={set("cnr")} placeholder="16 letters and digits, if the case has one" />
             </div>
             <div>
               <label>Practice area</label>

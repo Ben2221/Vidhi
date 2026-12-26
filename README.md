@@ -184,7 +184,19 @@ Users can ask for a daily e-mail of hearings and deadlines on their Account page
 
 ### Court data source
 
-Off by default. Vidhi does not read court websites. If you hold listings that you are permitted to use, for example from a licensed provider, write them to a JSON file (the format is described in `app/courtwatch.py`) and set `VIDHI_COURT_SOURCE=file` with `VIDHI_COURT_SOURCE_NAME`, `VIDHI_COURT_SOURCE_PATH` and `VIDHI_COURT_SOURCE_TERMS_REVIEWED_ON`, the date someone checked the terms of use. The worker then compares it every few hours with each matter that has this switched on. Differences are suggestions with the source's name and time beside them; the official cause list remains the authority.
+Off by default. Vidhi does not read court websites. There are two ways to connect a source.
+
+**eCourtsIndia** (ecourtsindia.com) is a private company, not the government's eCourts service. It charges per request. Set these in `backend/.env`:
+
+```
+VIDHI_COURT_SOURCE=ecourtsindia
+VIDHI_ECOURTSINDIA_API_KEY=...
+VIDHI_COURT_SOURCE_TERMS_REVIEWED_ON=2026-12-26   # the date someone read its terms of use
+```
+
+Test the key with `python -m app.ecourtsindia`, which uses no credit. Adding `--cnr` and a CNR reads one case and uses credit. In the matter, enter the CNR under Overview and switch checking on beside the court orders. Only the CNR is sent. Each check asks for a fresh copy and then reads the case, and the worker checks once a day unless `VIDHI_COURT_SOURCE_INTERVAL_HOURS` says otherwise. In December 2026 the listed price of both together was about 1.65 rupees plus tax on the pay-as-you-go plan.
+
+**A file.** If you hold listings that you are permitted to use, for example from a licensed provider, write them to a JSON file (the format is described in `app/courtwatch.py`) and set `VIDHI_COURT_SOURCE=file` with `VIDHI_COURT_SOURCE_NAME`, `VIDHI_COURT_SOURCE_PATH` and `VIDHI_COURT_SOURCE_TERMS_REVIEWED_ON`, the date someone checked the terms of use. The worker then compares it every few hours with each matter that has this switched on. With either source, differences are suggestions with the source's name and time beside them; the official cause list remains the authority.
 
 ### Docker Compose (PostgreSQL, Redis, ClamAV, API, worker, web)
 

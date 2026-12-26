@@ -16,6 +16,7 @@ export const apiEnv = {
   VIDHI_STORAGE_DIR: `${data}/objects`,
   VIDHI_JWT_SECRET: "browser-tests-only-0000000000000000000000",
   VIDHI_LLM_PROVIDER: "offline",
+  VIDHI_COURT_SOURCE: "off", // never the paid source of a developer's own .env
   VIDHI_CORS_ORIGINS: WEB,
   VIDHI_PUBLIC_WEB_URL: WEB,
   VIDHI_PLATFORM_ADMINS: PLATFORM_ADMIN,

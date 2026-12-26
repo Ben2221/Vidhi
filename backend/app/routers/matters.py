@@ -6,14 +6,14 @@ import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, can_open, firm_policy, get_ctx, load_matter, matter_permission, refuse_if_held
 from ..downloads import content_disposition, safe_filename, withheld_reason
-from ..models import AuditEvent, Client, CourtOrder, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Plan, Task, User, utcnow
+from ..models import AuditEvent, Client, CourtOrder, CourtWatch, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Plan, Task, User, utcnow
 from ..retention import delete_files
 from ..retrieval import search_matter
 from ..schemas import AccessIn, AccessOut, CourtOrderOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch, NoteIn, NoteOut, PartyIn
@@ -61,7 +61,7 @@ def list_matters(
         stmt = stmt.where(Matter.status == status_)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where(or_(Matter.title.ilike(like), Matter.case_number.ilike(like), Matter.court.ilike(like),
+        stmt = stmt.where(or_(Matter.title.ilike(like), Matter.case_number.ilike(like), Matter.cnr.ilike(like), Matter.court.ilike(like),
                               Matter.practice_area.ilike(like), Matter.id.in_(select(Party.matter_id).where(Party.name.ilike(like)))))
     if client_id:
         stmt = stmt.where(Matter.id.in_(select(Party.matter_id).where(Party.client_id == client_id)))
@@ -105,6 +105,9 @@ def update_matter(matter_id: str, body: MatterPatch, ctx: Ctx = Depends(get_ctx)
         changes["parties"] = _parties(db, ctx, body.parties or [])
     if "status" in changes and (changes["status"] == "active") != (m.status == "active"):
         m.closed_at = None if changes["status"] == "active" else utcnow()
+    if any(k in changes and changes[k] != getattr(m, k) for k in ("court", "case_number", "cnr")):
+        # What the court source said was about another case.
+        db.execute(update(CourtWatch).where(CourtWatch.matter_id == m.id).values(listing={}, found=None, as_of=None, last_tried_at=None, last_ok_at=None, last_error=None))
     for k, v in changes.items():
         setattr(m, k, v)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.update", resource_type="matter",

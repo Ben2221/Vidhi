@@ -105,13 +105,15 @@ class Settings(BaseSettings):
     jobs_per_firm: int = 3  # jobs one firm may have running at the same time
     job_stale_minutes: int = 25  # longer than the slowest single model call, with its retries
 
-    # Court data: "off", or "file" for a JSON file from a source you are permitted to use (format in courtwatch.py).
+    # Court data: "off", "ecourtsindia" (a paid private service, see ecourtsindia.py), or "file" for a JSON file from a source
+    # you are permitted to use (format in courtwatch.py).
     court_source: str = "off"
     court_source_name: str = ""  # shown beside every date taken from it
     court_source_path: str = ""
     court_source_terms_reviewed_on: str = ""  # YYYY-MM-DD: when someone checked that this use is permitted
     court_source_max_age_hours: int = 36
-    court_source_interval_hours: int = 6
+    court_source_interval_hours: int | None = None  # 6 for a file; 24 for ecourtsindia, where every check costs credit
+    ecourtsindia_api_key: str = Field(default="", repr=False)
 
     retrieval_top_k: int = 8
     # Extra model calls to widen or reorder search results: "off" or "model". Measure with app.evals.run first.
@@ -140,9 +142,17 @@ def get_settings() -> Settings:
         raise RuntimeError("VIDHI_CORS_ORIGINS must name each web address. \"*\" would let any site act for a signed-in user")
     if s.env == "prod" and not s.public_api_url.startswith(("https://", "http://localhost")):
         warnings.warn("VIDHI_PUBLIC_API_URL is not https: the session cookie can be read on the network", stacklevel=2)
-    if s.court_source not in ("off", "file"):
-        raise RuntimeError("VIDHI_COURT_SOURCE must be off or file")
-    if s.court_source != "off" and not (s.court_source_name and s.court_source_path and s.court_source_terms_reviewed_on):
+    if s.court_source not in ("off", "file", "ecourtsindia"):
+        raise RuntimeError("VIDHI_COURT_SOURCE must be off, file or ecourtsindia")
+    s.ecourtsindia_api_key = s.ecourtsindia_api_key.strip()
+    if s.court_source == "ecourtsindia":
+        if not (s.ecourtsindia_api_key and s.court_source_terms_reviewed_on):
+            raise RuntimeError("VIDHI_COURT_SOURCE=ecourtsindia needs VIDHI_ECOURTSINDIA_API_KEY and VIDHI_COURT_SOURCE_TERMS_REVIEWED_ON "
+                               "(the date its terms of use were checked)")
+        s.court_source_name = s.court_source_name or "eCourtsIndia (private service)"
+    if s.court_source_interval_hours is None:
+        s.court_source_interval_hours = 24 if s.court_source == "ecourtsindia" else 6
+    if s.court_source == "file" and not (s.court_source_name and s.court_source_path and s.court_source_terms_reviewed_on):
         raise RuntimeError("VIDHI_COURT_SOURCE needs VIDHI_COURT_SOURCE_NAME, _PATH and _TERMS_REVIEWED_ON (the date its terms of use were checked)")
     if not s.jwt_secret:
         if s.env == "prod":

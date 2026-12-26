@@ -141,6 +141,7 @@ class Matter(TimestampMixin, Base):
     court: Mapped[str | None] = mapped_column(String(200))
     jurisdiction: Mapped[str | None] = mapped_column(String(200))
     case_number: Mapped[str | None] = mapped_column(String(120))
+    cnr: Mapped[str | None] = mapped_column(String(16))  # the case's number in the eCourts system
     practice_area: Mapped[str | None] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | closed | archived
     description: Mapped[str | None] = mapped_column(Text)

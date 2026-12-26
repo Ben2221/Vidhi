@@ -124,7 +124,8 @@ def read_directions(matter_id: str, order_id: str, response: Response, backgroun
 
 def _watch_view(m: Matter, w: CourtWatch | None) -> WatchOut:
     source = courtwatch.get_source()
-    return WatchOut(available=source is not None, source=source.name if source else None, enabled=bool(w and w.enabled), ready=bool(m.court and m.case_number),
+    return WatchOut(available=source is not None, source=source.name if source else None, enabled=bool(w and w.enabled), ready=courtwatch.ready(m, source),
+                    by_cnr=bool(source and source.by_cnr),
                     **({k: getattr(w, k) for k in ("last_tried_at", "last_ok_at", "last_error", "found", "as_of", "listing")} if w else {}))
 
 

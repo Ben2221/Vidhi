@@ -11,6 +11,7 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
     title: matter.title,
     court: matter.court ?? "",
     case_number: matter.case_number ?? "",
+    cnr: matter.cnr ?? "",
     practice_area: matter.practice_area ?? "",
     jurisdiction: matter.jurisdiction ?? "",
     description: matter.description ?? "",
@@ -69,6 +70,7 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
         <div><label>Title</label><input value={form.title} onChange={set("title")} disabled={!canEdit} /></div>
         <div><label>Court</label><input value={form.court} onChange={set("court")} disabled={!canEdit} /></div>
         <div><label>Case number</label><input value={form.case_number} onChange={set("case_number")} disabled={!canEdit} /></div>
+        <div><label htmlFor="cnr">CNR</label><input id="cnr" value={form.cnr} onChange={set("cnr")} disabled={!canEdit} placeholder="16 letters and digits, from the court's case status page" /></div>
         <div><label>Practice area</label><input value={form.practice_area} onChange={set("practice_area")} disabled={!canEdit} /></div>
         <div><label>Jurisdiction</label><input value={form.jurisdiction} onChange={set("jurisdiction")} disabled={!canEdit} /></div>
         <div>

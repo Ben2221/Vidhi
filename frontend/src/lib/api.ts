@@ -138,6 +138,7 @@ export type Matter = {
   court: string | null;
   jurisdiction: string | null;
   case_number: string | null;
+  cnr: string | null;
   practice_area: string | null;
   description: string | null;
   status: string;
@@ -518,6 +519,7 @@ export type CourtWatch = {
   source: string | null;
   enabled: boolean;
   ready: boolean;
+  by_cnr: boolean;
   last_tried_at: string | null;
   last_ok_at: string | null;
   last_error: string | null;
