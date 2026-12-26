@@ -87,7 +87,7 @@ export default function CourtHolidays() {
                 <td>{h.description}</td>
                 <td className="muted">{h.court || "All courts"}</td>
                 <td style={{ width: 80 }}>
-                  <button className="ghost" onClick={() => run(() => api(`/court-holidays/${h.id}`, { method: "DELETE" }))}>Remove</button>
+                  <button className="ghost danger" onClick={() => run(() => api(`/court-holidays/${h.id}`, { method: "DELETE" }))}>Remove</button>
                 </td>
               </tr>
             ))}

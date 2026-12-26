@@ -7,6 +7,7 @@ import IntakeFields, { toEditing, toForm, type Editing } from "@/components/Inta
 import JobStatus from "@/components/JobStatus";
 import Markdown from "@/components/Markdown";
 import { useMe } from "@/components/Shell";
+import Loading from "@/components/Loading";
 import { api, runJob, type ConflictMatch, type Intake, type IntakeItem, type Job } from "@/lib/api";
 
 type Member = { user_id: string; name: string; status: string };
@@ -73,7 +74,7 @@ export default function EnquiryPage() {
     }
   }
 
-  if (!row) return error ? <div className="error">{error}</div> : <div className="muted">Loading…</div>;
+  if (!row) return error ? <div className="error">{error}</div> : <Loading />;
   const live = row.status === "open" || row.status === "approved";
   const canEdit = live && me?.role !== "reviewer";
 

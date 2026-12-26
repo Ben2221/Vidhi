@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/Shell";
 import JobStatus from "@/components/JobStatus";
-import { api, follow, place, runJob, type Job, type MatterEvent } from "@/lib/api";
+import Empty from "@/components/Empty";
+import { api, day, follow, place, runJob, type Job, type MatterEvent } from "@/lib/api";
 
 type Extraction = { events_created: number; events_dropped_unverified: number; events_already_reviewed: number; documents: number; mode: string; notice: string | null };
 
@@ -69,7 +70,7 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
   return (
     <div className="stack">
       <div className="row">
-        <div className="grow muted">
+        <div className="grow muted lead">
           Every suggested event links to the page it came from. Suggestions stay suggestions until you approve them; conflicts are candidates
           for your review, not conclusions.
         </div>
@@ -93,11 +94,11 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
       )}
 
       <div className="panel">
-        {events.length === 0 && <div className="muted">No events yet.</div>}
+        {events.length === 0 && <Empty title="No events yet"><p>Extract the chronology from the uploaded documents, or add events by hand.</p></Empty>}
         {events.map((e) => (
           <div key={e.id} className={`event ${e.conflict_note ? "conflict" : ""}`}>
             <div>
-              <strong>{e.event_date ?? "Date unknown"}</strong>
+              <strong>{day(e.event_date) || "Date unknown"}</strong>
               <div className="small muted">{e.date_text}</div>
             </div>
             <div>

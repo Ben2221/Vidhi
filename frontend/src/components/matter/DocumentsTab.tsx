@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Empty from "@/components/Empty";
+import Loading from "@/components/Loading";
 import { api, download, place, type Doc } from "@/lib/api";
 
 const DOC_TYPES = [
@@ -23,14 +25,15 @@ function statusBadge(d: Doc) {
 }
 
 export default function DocumentsTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {
-  const [docs, setDocs] = useState<Doc[]>([]);
+  const [loaded, setLoaded] = useState<Doc[] | null>(null);
+  const docs = useMemo(() => loaded ?? [], [loaded]);
   const [uploading, setUploading] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ document_id: string; filename: string; page_number: number; text: string; score: number }[] | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = useCallback(() => api<Doc[]>(`/matters/${matterId}/documents`).then(setDocs).catch((e) => setError(e.message)), [matterId]);
+  const load = useCallback(() => api<Doc[]>(`/matters/${matterId}/documents`).then(setLoaded).catch((e) => setError(e.message)), [matterId]);
   useEffect(() => {
     load();
   }, [load]);
@@ -78,9 +81,9 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
         <div className="panel row">
           <div className="grow">
             <strong>Upload case documents</strong>
-            <div className="muted small">PDF or DOCX, up to 50 MB. Originals are stored unchanged with a SHA-256 checksum.</div>
+            <div className="muted small">PDF or DOCX, up to 50 MB each. Choose files or drop them on the box. Originals are stored unchanged with a SHA-256 checksum.</div>
           </div>
-          <input ref={fileRef} type="file" accept=".pdf,.docx" multiple onChange={(e) => upload(e.target.files)} style={{ width: "auto" }} />
+          <input ref={fileRef} type="file" accept=".pdf,.docx" multiple aria-label="Case documents" onChange={(e) => upload(e.target.files)} style={{ width: "auto" }} />
         </div>
       )}
       {uploading.length > 0 && <div className="notice">Uploading {uploading.join(", ")}…</div>}
@@ -89,6 +92,7 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
       <form className="row" onSubmit={search}>
         <input className="grow" placeholder="Search the text of this matter's documents (exact words, names, case numbers)…" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="secondary">Search</button>
+        {docs.filter((d) => d.status === "ready").length > 1 && <Link href={`/matters/${matterId}/compare`}>Compare two documents</Link>}
       </form>
       {hits && (
         <div className="panel stack">
@@ -104,14 +108,16 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
         </div>
       )}
 
-      {docs.filter((d) => d.status === "ready").length > 1 && (
-        <div className="row">
-          <span className="grow" />
-          <Link href={`/matters/${matterId}/compare`}>Compare two documents</Link>
+      {!loaded && !error && <Loading />}
+      {loaded?.length === 0 && (
+        <div className="panel">
+          <Empty title="No documents yet">
+            <p>{canEdit ? "Upload the plaint, replies, orders and annexures. Questions, chronology and evidence all work from them." : "Someone who can edit this matter has to upload them."}</p>
+          </Empty>
         </div>
       )}
-      <div className="panel" style={{ padding: 0 }}>
-        <table>
+      {docs.length > 0 && <div className="panel" style={{ padding: 0 }}>
+        <table className="list">
           <thead>
             <tr>
               <th>Document</th>
@@ -142,7 +148,7 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
                 </td>
                 <td>
                   {canEdit ? (
-                    <select value={d.doc_type} onChange={(e) => setType(d, e.target.value)} style={{ width: 200 }}>
+                    <select aria-label={`Type of ${d.filename}`} value={d.doc_type} onChange={(e) => setType(d, e.target.value)} style={{ width: 200 }}>
                       {[...new Set([d.doc_type, ...DOC_TYPES])].map((t) => (
                         <option key={t} value={t}>
                           {t.replaceAll("_", " ")}
@@ -177,13 +183,13 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
                   {d.extracted_metadata.case_numbers?.join(", ")}
                   {d.extracted_metadata.courts?.length ? <div className="muted">{d.extracted_metadata.courts.join(", ")}</div> : null}
                 </td>
-                <td>
+                <td><div className="actions">
                   <button className="ghost" onClick={() => download(`/matters/${matterId}/documents/${d.id}/original`, d.filename, true)}>
                     Original
                   </button>
                   {canEdit && (
                     <button
-                      className="ghost"
+                      className="ghost danger"
                       onClick={async () => {
                         if (confirm(`Delete ${d.filename}? The original file will be removed.`)) {
                           await api(`/matters/${matterId}/documents/${d.id}`, { method: "DELETE" });
@@ -194,19 +200,12 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
                       Delete
                     </button>
                   )}
-                </td>
+                </div></td>
               </tr>
             ))}
-            {docs.length === 0 && (
-              <tr>
-                <td colSpan={6} className="muted">
-                  No documents yet.
-                </td>
-              </tr>
-            )}
           </tbody>
         </table>
-      </div>
+      </div>}
     </div>
   );
 }

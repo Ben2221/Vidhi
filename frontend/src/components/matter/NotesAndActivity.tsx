@@ -50,7 +50,7 @@ export default function NotesAndActivity({ matterId, canEdit, isOwner }: { matte
               <div className="muted small">{n.author_name}, {when(n.created_at)}</div>
             </div>
             {canEdit && (n.author_id === me || isOwner) && (
-              <button className="ghost" onClick={() => confirm("Delete this note?") && act(() => api(`/matters/${matterId}/notes/${n.id}`, { method: "DELETE" }))}>Delete</button>
+              <button className="ghost danger" onClick={() => confirm("Delete this note?") && act(() => api(`/matters/${matterId}/notes/${n.id}`, { method: "DELETE" }))}>Delete</button>
             )}
           </div>
         ))}

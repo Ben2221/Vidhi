@@ -111,7 +111,7 @@ export default function WriteDocument({ matterId }: { matterId: string }) {
         {Object.entries(chosen).map(([id, title]) => (
           <div key={id} className="row small">
             <span className="grow"><span className="badge ok">chosen</span> {title}</span>
-            <button className="ghost" onClick={() => setChosen(Object.fromEntries(Object.entries(chosen).filter(([k]) => k !== id)))}>Remove</button>
+            <button className="ghost danger" onClick={() => setChosen(Object.fromEntries(Object.entries(chosen).filter(([k]) => k !== id)))}>Remove</button>
           </div>
         ))}
       </details>

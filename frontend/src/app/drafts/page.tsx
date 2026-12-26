@@ -12,9 +12,9 @@ export default function DraftsPage() {
   return (
     <div className="stack">
       <h1>Drafts and research notes</h1>
-      <div className="muted">AI-assisted drafts stay marked as drafts until an advocate approves them. Editing an approved draft returns it to draft.</div>
+      <div className="muted lead">AI-assisted drafts stay marked as drafts until an advocate approves them. Editing an approved draft returns it to draft.</div>
       <div className="panel" style={{ padding: 0 }}>
-        <table>
+        <table className="list">
           <thead>
             <tr><th>Title</th><th>Kind</th><th>Status</th><th>Updated</th></tr>
           </thead>
@@ -27,7 +27,7 @@ export default function DraftsPage() {
                 </td>
                 <td>{d.kind.replaceAll("_", " ")}</td>
                 <td><span className={`badge ${d.status === "approved" ? "ok" : "warn"}`}>{d.status}</span></td>
-                <td className="muted small">{new Date(d.updated_at).toLocaleString()}</td>
+                <td className="muted small">{new Date(d.updated_at).toLocaleString("en-IN")}</td>
               </tr>
             ))}
             {drafts.length === 0 && <tr><td colSpan={4} className="muted">No drafts yet. Prepare a research note from Legal research or a matter.</td></tr>}

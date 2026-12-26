@@ -89,11 +89,12 @@ def test_model_directions_are_checked_and_dates_computed_by_code(case):
 
 class Source:
     name = "Invented Source"
+    by_cnr = False
 
     def __init__(self):
         self.listing, self.error = None, None
 
-    def find(self, court, case_number):
+    def find(self, court, case_number, cnr):
         assert (court, case_number) == ("Sample Court", "CS 12/2026")
         if self.error:
             raise courtwatch.SourceProblem(self.error)

@@ -138,6 +138,7 @@ export type Matter = {
   court: string | null;
   jurisdiction: string | null;
   case_number: string | null;
+  cnr: string | null;
   practice_area: string | null;
   description: string | null;
   status: string;
@@ -518,6 +519,7 @@ export type CourtWatch = {
   source: string | null;
   enabled: boolean;
   ready: boolean;
+  by_cnr: boolean;
   last_tried_at: string | null;
   last_ok_at: string | null;
   last_error: string | null;
@@ -526,4 +528,7 @@ export type CourtWatch = {
   listing: { next_date?: string | null; purpose?: string | null; status?: string | null };
 };
 export type Notice = { id: string; matter_id: string; matter_title: string | null; kind: string; text: string; read_at: string | null; created_at: string };
+/** A date for reading, "4 Feb 2027", from a date or a time. */
+export const day = (iso: string | null | undefined) =>
+  iso ? new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
 export const inIndia = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });

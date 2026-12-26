@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import CourtOrders from "@/components/matter/CourtOrders";
 import CourtSource from "@/components/matter/CourtSource";
 import { useMe } from "@/components/Shell";
-import { api, ApiError, inIndia, place, todayInIndia, type DeadlineResult, type Access, type LimitationRule, type Task } from "@/lib/api";
+import { api, ApiError, day, inIndia, place, todayInIndia, type DeadlineResult, type Access, type LimitationRule, type Task } from "@/lib/api";
 
 /** Where a date came from. A date that a person typed is not marked as checked by anyone. */
 function Origin({ t }: { t: Task }) {
@@ -102,7 +102,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
               <div key={t.id} className="statement">
                 <div className="row">
                   <span className="badge warn">suggested</span>
-                  <strong>{t.due_date ?? "No date"}</strong> <span>{t.title}</span>
+                  <strong>{day(t.due_date) || "No date"}</strong> <span>{t.title}</span>
                   <span className="grow" />
                   {sourceLink(matterId, t) && <Link href={sourceLink(matterId, t)!}>Open source, {place(t.document_name, t.page_number)}</Link>}
                   {canEdit && canApprove && (
@@ -156,7 +156,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                     {outcomeFor === t.id && <OutcomeForm matterId={matterId} task={t} onDone={() => { setOutcomeFor(null); load(); }} onError={setError} />}
                   </td>
                   <td>
-                    {t.due_date ?? <span className="muted">-</span>}
+                    {t.due_date ? <strong>{day(t.due_date)}</strong> : <span className="muted">-</span>}
                     {past && t.kind === "hearing" && <span className="badge warn" style={{ marginLeft: 6 }}>outcome?</span>}
                     {past && t.kind !== "hearing" && <span className="badge bad" style={{ marginLeft: 6 }}>overdue</span>}
                     {t.due_date === today && <span className="badge" style={{ marginLeft: 6 }}>today</span>}
@@ -167,7 +167,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                       <button className="secondary" onClick={() => setOutcomeFor(t.id)}>Record outcome</button>
                     )}
                     {canEdit && (
-                      <button className="ghost" onClick={() => run(() => api(`/matters/${matterId}/tasks/${t.id}`, { method: "DELETE" }))}>Remove</button>
+                      <button className="ghost danger" onClick={() => run(() => api(`/matters/${matterId}/tasks/${t.id}`, { method: "DELETE" }))}>Remove</button>
                     )}
                   </td>
                 </tr>
@@ -197,7 +197,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                   .sort((a, b) => (b.due_date ?? "").localeCompare(a.due_date ?? ""))
                   .map((t) => (
                     <tr key={t.id} style={{ opacity: 0.75 }}>
-                      <td style={{ width: 110 }}>{t.due_date ?? "-"}</td>
+                      <td style={{ width: 110 }}>{day(t.due_date) || "-"}</td>
                       <td>
                         <span className={`badge ${KIND_BADGE[t.kind] ?? ""}`}>{t.kind}</span> {t.title}
                         {t.outcome && <div className="small">{t.outcome}</div>}
@@ -331,7 +331,7 @@ function DeadlineCalculator({ matterId, onCreated }: { matterId: string; onCreat
       {error && <div className="error">{error}</div>}
       <div className="row">
         <button className="secondary" disabled={!rule || !trigger} onClick={() => calc(false)}>Work it out</button>
-        {result && !result.task && <button onClick={() => calc(true)}>Add {result.due_date} to diary</button>}
+        {result && !result.task && <button onClick={() => calc(true)}>Add {day(result.due_date)} to diary</button>}
         {result?.task && <span className="badge ok">Added to diary</span>}
         <span className="grow" />
         <button className="ghost" onClick={() => setOpen(false)}>Close</button>
@@ -339,9 +339,9 @@ function DeadlineCalculator({ matterId, onCreated }: { matterId: string; onCreat
       {result && (
         <div className="statement">
           <div style={{ fontSize: 16 }}>
-            Due <strong>{result.due_date}</strong>
-            {result.outer_date && <span className="muted"> · outer limit {result.outer_date}</span>}
-            {result.reopens_on && <div className="small">Court closed that day. Filing on {result.reopens_on}, when it reopens, is in time (Limitation Act s. 4).</div>}
+            Due <strong>{day(result.due_date)}</strong>
+            {result.outer_date && <span className="muted"> · outer limit {day(result.outer_date)}</span>}
+            {result.reopens_on && <div className="small">Court closed that day. Filing on {day(result.reopens_on)}, when it reopens, is in time (Limitation Act s. 4).</div>}
           </div>
           <ol className="small" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
             {result.steps.map((s, i) => (

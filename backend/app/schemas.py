@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class ORM(BaseModel):
@@ -158,11 +159,23 @@ class NoteOut(ORM):
     updated_at: datetime
 
 
+def clean_cnr(value: str | None) -> str | None:
+    """The CNR in the form 16 letters and digits. People copy it with spaces and hyphens."""
+    cnr = re.sub(r"[\s-]+", "", value or "").upper()
+    if cnr and not re.fullmatch(r"[A-Z]{4}[A-Z0-9]{12}", cnr):
+        raise ValueError("A CNR has 16 letters and digits and starts with 4 letters, for example DLHC010001232024")
+    return cnr or None
+
+
+Cnr = Annotated[str | None, AfterValidator(clean_cnr)]
+
+
 class MatterIn(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     court: str | None = None
     jurisdiction: str | None = None
     case_number: str | None = None
+    cnr: Cnr = None
     practice_area: str | None = None
     description: str | None = None
     parties: list[PartyIn] = Field(default=[], max_length=200)
@@ -174,6 +187,7 @@ class MatterPatch(BaseModel):
     court: str | None = None
     jurisdiction: str | None = None
     case_number: str | None = None
+    cnr: Cnr = None
     practice_area: str | None = None
     description: str | None = None
     status: Literal["active", "closed", "archived"] | None = None
@@ -188,6 +202,7 @@ class MatterOut(ORM):
     court: str | None
     jurisdiction: str | None
     case_number: str | None
+    cnr: str | None
     practice_area: str | None
     description: str | None
     status: str
@@ -602,7 +617,8 @@ class WatchOut(BaseModel):
     available: bool
     source: str | None
     enabled: bool
-    ready: bool  # the matter has a court and a case number
+    ready: bool  # the matter has what the source needs to find the case
+    by_cnr: bool = False  # what it needs is the CNR, otherwise the court and case number
     last_tried_at: datetime | None = None
     last_ok_at: datetime | None = None
     last_error: str | None = None

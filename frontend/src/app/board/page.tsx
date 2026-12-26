@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMe } from "@/components/Shell";
-import { api, ApiError, download, type Board, type BoardItem } from "@/lib/api";
+import Empty from "@/components/Empty";
+import Loading from "@/components/Loading";
+import { api, ApiError, day, download, type Board, type BoardItem } from "@/lib/api";
 
 const SECTIONS: { key: keyof Pick<Board, "due_today" | "awaiting_outcome" | "overdue" | "upcoming" | "to_review">; title: string; hint: string; tone: string }[] = [
   { key: "due_today", title: "Today", hint: "Hearings, deadlines and tasks dated today.", tone: "" },
@@ -14,8 +16,17 @@ const SECTIONS: { key: keyof Pick<Board, "due_today" | "awaiting_outcome" | "ove
 ];
 
 function fmt(d: string | null) {
-  if (!d) return "-";
+  if (!d) return "";
   return new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+}
+
+/** "in 3 days", so that nobody has to count. */
+function away(d: string | null, today: string) {
+  if (!d) return "";
+  const n = Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000);
+  if (n === 0) return "today";
+  if (n === 1) return "tomorrow";
+  return n > 0 ? `in ${n} days` : `${-n} day${n === -1 ? "" : "s"} ago`;
 }
 
 export default function BoardPage() {
@@ -43,7 +54,7 @@ export default function BoardPage() {
           <input type="checkbox" style={{ width: "auto" }} checked={mine} onChange={(e) => setMine(e.target.checked)} />
           Assigned to me
         </label>
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={{ width: 160 }}>
+        <select aria-label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))} style={{ width: 160 }}>
           <option value={7}>Next 7 days</option>
           <option value={14}>Next 14 days</option>
           <option value={30}>Next 30 days</option>
@@ -57,26 +68,31 @@ export default function BoardPage() {
         The calendar file holds approved dates for the next six months. Import it into Outlook or Google Calendar; download again after changes.
       </div>
       {error && <div className="error">{error}</div>}
-      {!board && !error && <div className="muted">Loading…</div>}
-      {empty && <div className="panel muted">Nothing due in this period. Add hearings and deadlines from a matter&apos;s Diary tab.</div>}
+      {!board && !error && <Loading />}
+      {empty && (
+        <div className="panel">
+          <Empty title="Nothing due in this period"><p>Add hearings and deadlines from a matter&apos;s Diary tab, or look further ahead.</p></Empty>
+        </div>
+      )}
       {board &&
         SECTIONS.filter((s) => rows(s.key).length > 0).map((s) => (
           <div key={s.key} className="panel" style={{ padding: 0 }}>
-            <div style={{ padding: "12px 16px 0" }}>
-              <h3 style={{ margin: 0 }}>
+            <div className="section-head">
+              <h2>
                 {s.title} {s.tone && <span className={`badge ${s.tone}`}>{rows(s.key).length}</span>}
-              </h3>
+              </h2>
               {s.hint && <div className="small muted">{s.hint}</div>}
             </div>
-            <table>
+            <table className="diary">
               <tbody>
                 {rows(s.key).map((it: BoardItem) => (
                   <tr key={it.id}>
-                    <td style={{ width: 150 }}>
-                      {fmt(it.due_date)}
+                    <td>
+                      <strong>{day(it.due_date) || "No date"}</strong>
+                      <div className="small muted">{away(it.due_date, board.today)}</div>
                       {it.closed_note && <div><span className="badge bad">court closed: {it.closed_note}</span></div>}
                     </td>
-                    <td style={{ width: 90 }}>
+                    <td>
                       <span className={`badge ${it.kind === "deadline" ? "bad" : it.kind === "task" ? "ok" : ""}`}>{it.kind}</span>
                     </td>
                     <td>

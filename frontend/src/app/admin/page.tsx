@@ -7,6 +7,7 @@ import { useMe } from "@/components/Shell";
 import QualityReport from "@/components/QualityReport";
 import Retention from "@/components/Retention";
 import TreatmentReview from "@/components/TreatmentReview";
+import Loading from "@/components/Loading";
 import { api, type Doc } from "@/lib/api";
 
 type Member = { user_id: string; email: string; name: string; role: string; status: string };
@@ -48,7 +49,7 @@ function Overview() {
   useEffect(() => {
     api<Stats>("/admin/stats").then(setS);
   }, []);
-  if (!s) return <div className="muted">Loading…</div>;
+  if (!s) return <Loading />;
   return (
     <div className="stack">
       <div className="grid2">
@@ -262,7 +263,7 @@ function Audit() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className="small">{new Date(r.created_at).toLocaleString()}</td>
+                <td className="small">{new Date(r.created_at).toLocaleString("en-IN")}</td>
                 <td className="mono">{r.action}</td>
                 <td className="small">{r.resource_type} <span className="mono muted">{r.resource_id?.slice(0, 10)}</span></td>
                 <td><span className={`badge ${r.outcome === "success" ? "ok" : "bad"}`}>{r.outcome}</span></td>

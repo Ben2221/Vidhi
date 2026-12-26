@@ -151,7 +151,7 @@ export default function PlansTab({ matterId, canEdit }: { matterId: string; canE
                   <strong className="grow">{NAMES[s.kind] ?? s.kind}</strong>
                   {plan.status !== "proposed" && <span className={`badge ${TONE[s.status] ?? ""}`}>{s.status}</span>}
                   {editable && !added(s) && steps.length > 1 && (
-                    <button className="ghost" disabled={busy} aria-label={`Remove ${NAMES[s.kind]}`} onClick={() => save(steps.filter((x) => x.id !== s.id))}>Remove</button>
+                    <button className="ghost danger" disabled={busy} aria-label={`Remove ${NAMES[s.kind]}`} onClick={() => save(steps.filter((x) => x.id !== s.id))}>Remove</button>
                   )}
                 </div>
                 {s.why && <div className="muted small">{s.why}</div>}

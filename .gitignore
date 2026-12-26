@@ -25,6 +25,9 @@ Thumbs.db
 eval-report.json
 
 # Browser tests
-frontend/.next-e2e/
+frontend/.next-e2e*/
 frontend/test-results/
 frontend/playwright-report/
+
+# Advocate review pack: made by backend/scripts/review_pack.py; returned copies name the reviewer
+docs/review/

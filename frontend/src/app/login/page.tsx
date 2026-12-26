@@ -33,33 +33,30 @@ export default function LoginPage() {
   }
 
   return (
-    <div style={{ maxWidth: 400, margin: "10vh auto", padding: 24 }}>
-      <div className="brand" style={{ fontSize: 28, marginBottom: 4 }}>
-        VIDHI<span>.</span>
-      </div>
-      <p className="muted" style={{ marginTop: 0 }}>
-        Case intelligence workspace for advocates and chambers.
-      </p>
+    <main className="sheet"><div>
+      <h1 className="brand">Vidhi</h1>
+      <p className="sheet-lead">Case intelligence workspace for advocates and chambers.</p>
       <form className="panel stack" onSubmit={submit}>
         {mode === "register" && (
           <>
             <div>
-              <label>Chambers / firm name</label>
-              <input value={form.organization} onChange={set("organization")} required minLength={2} />
+              <label htmlFor="organization">Chambers / firm name</label>
+              <input id="organization" value={form.organization} onChange={set("organization")} required minLength={2} />
             </div>
             <div>
-              <label>Your name</label>
-              <input value={form.name} onChange={set("name")} required />
+              <label htmlFor="name">Your name</label>
+              <input id="name" value={form.name} onChange={set("name")} required />
             </div>
           </>
         )}
         <div>
-          <label>E-mail</label>
-          <input type="email" value={form.email} onChange={set("email")} required autoComplete="username" />
+          <label htmlFor="email">E-mail</label>
+          <input id="email" type="email" value={form.email} onChange={set("email")} required autoComplete="username" />
         </div>
         <div>
-          <label>Password {mode === "register" && <span className="muted">(at least 10 characters)</span>}</label>
+          <label htmlFor="password">Password {mode === "register" && <span className="muted">(at least 10 characters)</span>}</label>
           <input
+            id="password"
             type="password"
             value={form.password}
             onChange={set("password")}
@@ -84,6 +81,6 @@ export default function LoginPage() {
       <p className="disclaimer" style={{ marginTop: 16 }}>
         Professional software for legal practitioners. AI output is a draft for review and is not legal advice.
       </p>
-    </div>
+    </div></main>
   );
 }

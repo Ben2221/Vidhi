@@ -6,6 +6,7 @@ import Highlight from "@/components/Highlight";
 import Link from "next/link";
 import { Statements, ValidationBadge } from "@/components/Grounded";
 import JobStatus from "@/components/JobStatus";
+import Loading from "@/components/Loading";
 import { api, download, runJob, type Job, type Statement, type TreatmentWarning, type Validation } from "@/lib/api";
 import { useMe } from "@/components/Shell";
 
@@ -157,7 +158,7 @@ function AuthorityView() {
     document.querySelector("mark")?.scrollIntoView({ block: "center" });
   }, [d]);
 
-  if (!d) return <div className="muted">Loading…</div>;
+  if (!d) return <Loading />;
   const a = d.authority;
   return (
     <div className="stack">
@@ -174,7 +175,7 @@ function AuthorityView() {
         <div>Decision date: {a.decision_date ?? "unknown"}</div>
         <div>Effective date: {a.effective_date ?? "unknown"}</div>
         <div>Publication date: {a.publication_date ?? "unknown"}</div>
-        <div>Retrieved: {a.retrieved_at ? new Date(a.retrieved_at).toLocaleString() : "unknown"}</div>
+        <div>Retrieved: {a.retrieved_at ? new Date(a.retrieved_at).toLocaleString("en-IN") : "unknown"}</div>
         <div>Version {a.version} {a.is_current ? <span className="badge ok">current</span> : <span className="badge warn">superseded</span>}</div>
         <div>Source: {d.source?.name}{a.source_url && <> · <a href={a.source_url} target="_blank" rel="noreferrer noopener">source URL</a></>}</div>
         {d.source?.attribution && <div>Attribution: {d.source.attribution}</div>}
@@ -235,7 +236,7 @@ function AuthorityView() {
 
 export default function AuthorityPage() {
   return (
-    <Suspense fallback={<div className="muted">Loading…</div>}>
+    <Suspense fallback={<Loading />}>
       <AuthorityView />
     </Suspense>
   );

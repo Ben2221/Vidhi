@@ -7,6 +7,8 @@ from collections.abc import Callable
 
 import pytest
 
+os.environ["VIDHI_COURT_SOURCE"] = "off"  # never the paid source of a developer's own .env
+os.environ["VIDHI_ECOURTSINDIA_API_KEY"] = ""
 
 from app.security import _ITERATIONS as REAL_ITERATIONS
 

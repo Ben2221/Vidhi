@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Loading from "@/components/Loading";
 import { api } from "@/lib/api";
 
 type Workflow = { runs: number; without_model: number; marked_useful: number; marked_wrong: number; citations_total: number; citations_verified: number; unsupported_statements: number; statements_to_check: number };
@@ -19,7 +20,7 @@ export default function QualityReport() {
     api<Report>(`/admin/quality?days=${days}`).then(setR).catch((x) => setError(x.message));
   }, [days]);
   if (error) return <div className="error">{error}</div>;
-  if (!r) return <div className="muted">Loading…</div>;
+  if (!r) return <Loading />;
   return (
     <div className="stack">
       <div className="notice">

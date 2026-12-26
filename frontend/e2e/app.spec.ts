@@ -62,7 +62,7 @@ test("from upload to a list of dates", async ({ page }) => {
   await tab(page, "Chronology");
   await page.getByRole("button", { name: "Extract chronology" }).click();
   await expect(page.getByText(/events suggested from 1 documents/)).toBeVisible({ timeout: 30_000 });
-  const delivery = page.locator(".event", { hasText: "2021-06-02" });
+  const delivery = page.locator(".event", { hasText: "2 Jun 2021" });
   await delivery.getByRole("button", { name: "Approve" }).click();
   await expect(delivery.getByText("approved")).toBeVisible();
 
@@ -232,7 +232,7 @@ test("drafting: write, edit, compare versions, approve with open points, print a
   await page.getByRole("button", { name: "Clean copy" }).click();
   await expect(page.locator(".document")).not.toContainText("[S1]");
   await page.emulateMedia({ media: "print" });
-  await expect(page.locator(".topbar")).toBeHidden();
+  await expect(page.locator(".sidebar")).toBeHidden();
   await expect(page.getByTestId("issues")).toBeHidden();
   await expect(page.locator(".document")).toContainText("Pay within fifteen days.");
   await page.emulateMedia({ media: "screen" });
@@ -278,7 +278,7 @@ test("enquiry: read the statement, review, check conflicts, create the matter", 
   await expect(page.getByRole("heading", { name: "Himgiri Yarns v. Sutlej Knits" })).toBeVisible();
 
   await tab(page, "Chronology");
-  await expect(page.getByText("2022-08-16").first()).toBeVisible();
+  await expect(page.getByText("16 Aug 2022").first()).toBeVisible();
   await tab(page, "Overview & sharing");
   await expect(page.getByLabel("Client record of Himgiri Yarns")).toHaveValue(/.+/);
   await page.getByLabel("New note").fill("Ask for the goods receipt.");
@@ -310,7 +310,7 @@ test("court: an order from a document, its directions, and an honest source stat
   await expect(page.getByText("1 direction found.", { exact: false })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("4 weeks from the order of 05.03.2030", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("row", { name: /shall file a reply/ })).toContainText("2030-04-02");
+  await expect(page.getByRole("row", { name: /shall file a reply/ })).toContainText("2 Apr 2030");
   await page.getByRole("link", { name: "Notifications" }).click();
   await expect(page.getByText("Nothing yet.")).toBeVisible();
 });
@@ -412,4 +412,25 @@ test("a matter on hold cannot be deleted, and the firm chooses how long to keep 
   await page.getByRole("button", { name: "Retention", exact: true }).click();
   await page.getByRole("button", { name: "Release" }).click();
   await expect(page.getByText("Released", { exact: true })).toBeVisible();
+});
+
+test("navigation: the open page is marked, a reload keeps the tab, and a phone gets a menu", async ({ page }) => {
+  await register(page);
+  await newMatter(page, "Himgiri v. Sutlej");
+  await expect(page.locator(".sidebar [aria-current]")).toHaveText("Matters");
+  await tab(page, "Diary");
+  await page.reload();
+  await expect(page.locator(".tabs [aria-current]")).toHaveText("Diary");
+
+  await page.setViewportSize({ width: 390, height: 780 });
+  const clients = page.getByRole("link", { name: "Clients" });
+  await expect(clients).toBeHidden();
+  await page.getByRole("button", { name: "Menu" }).click();
+  await clients.click();
+  await expect(page.getByRole("heading", { name: "Clients", exact: true })).toBeVisible();
+  await expect(clients).toBeHidden(); // the menu closed
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  await page.goto("/no-such-page");
+  await expect(page.getByText("There is no page at this address")).toBeVisible();
 });

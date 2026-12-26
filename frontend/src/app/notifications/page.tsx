@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import Empty from "@/components/Empty";
 import { api, inIndia, type Notice } from "@/lib/api";
 
 export default function NotificationsPage() {
@@ -25,7 +26,7 @@ export default function NotificationsPage() {
       </div>
       {error && <div className="error">{error}</div>}
       <div className="panel">
-        {all?.length === 0 && <div className="muted">Nothing yet.</div>}
+        {all?.length === 0 && <Empty title="Nothing yet." />}
         {all?.map((n) => (
           <div key={n.id} className="row" style={{ fontWeight: n.read_at ? 400 : 600 }}>
             <span className="muted small" style={{ width: 160 }}>{inIndia(n.created_at)}</span>
