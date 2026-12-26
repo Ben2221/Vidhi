@@ -65,14 +65,26 @@ def _blocked(code: str, message: str) -> HTTPException:
     return HTTPException(status.HTTP_403_FORBIDDEN, {"code": code, "message": message})
 
 
-def get_ctx(
-    request: Request, creds: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)
-) -> Ctx:
+COOKIE = "vidhi_session"
+
+
+def session_token(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str | None:
+    """The session of an API client (Authorization header) or of the web application (a cookie that scripts cannot read)."""
+    if creds is not None:
+        return creds.credentials
+    token = request.cookies.get(COOKIE)
+    # Browsers attach cookies by themselves, so a change must come from our own web application, not from another site.
+    if token and request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("Origin") not in get_settings().cors_origin_list:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This request did not come from the Vidhi web application")
+    return token
+
+
+def get_ctx(request: Request, token: str | None = Depends(session_token), db: Session = Depends(get_db)) -> Ctx:
     unauthorized = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated", {"WWW-Authenticate": "Bearer"})
-    if creds is None:
+    if not token:
         raise unauthorized
     try:
-        claims = decode_token(creds.credentials)
+        claims = decode_token(token)
     except jwt.PyJWTError:
         raise unauthorized
     user = db.get(User, claims.get("sub"))

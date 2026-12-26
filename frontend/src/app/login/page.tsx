@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, ApiError, setToken } from "@/lib/api";
+import { api, ApiError, setSignedIn } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,8 +21,8 @@ export default function LoginPage() {
     setError(null);
     try {
       const body = mode === "login" ? { email: form.email, password: form.password, code: form.code || null } : form;
-      const res = await api<{ access_token: string }>(`/auth/${mode}`, { method: "POST", json: body });
-      setToken(res.access_token);
+      await api(`/auth/${mode}`, { method: "POST", json: body });
+      setSignedIn(true);
       router.replace("/matters");
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") setNeedCode(true);

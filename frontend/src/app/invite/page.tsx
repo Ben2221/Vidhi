@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import PublicPage, { useLinkToken } from "@/components/PublicPage";
-import { api, ApiError, getToken, setToken } from "@/lib/api";
+import { api, ApiError, setSignedIn, signedIn } from "@/lib/api";
 
 type Invite = { firm: string; email: string; role: string; has_account: boolean };
 
@@ -23,7 +23,7 @@ export default function InvitePage() {
     api<Invite>("/auth/invitations/lookup", { method: "POST", json: { token } })
       .then((i) => {
         setInv(i);
-        setSignIn(i.has_account && !getToken());
+        setSignIn(i.has_account && !signedIn());
       })
       .catch((e) => setError(e.message));
   }, [token]);
@@ -35,12 +35,12 @@ export default function InvitePage() {
     setError(null);
     try {
       if (signIn) {
-        const s = await api<{ access_token: string }>("/auth/login", { method: "POST", json: { email: inv.email, password: form.password, code: form.code || null } });
-        setToken(s.access_token);
+        await api("/auth/login", { method: "POST", json: { email: inv.email, password: form.password, code: form.code || null } });
+        setSignedIn(true);
       }
       const body = inv.has_account ? { token } : { token, name: form.name, password: form.password };
-      const r = await api<{ access_token: string }>("/auth/invitations/accept", { method: "POST", json: body });
-      setToken(r.access_token);
+      await api("/auth/invitations/accept", { method: "POST", json: body });
+      setSignedIn(true);
       router.replace("/matters");
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") setNeedCode(true);

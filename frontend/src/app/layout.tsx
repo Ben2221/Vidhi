@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   description: "Source-grounded case-file intelligence and legal research for Indian advocates.",
 };
 
+// Every page is rendered per request, so that its scripts carry the nonce set in middleware.ts.
+export const dynamic = "force-dynamic";
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">

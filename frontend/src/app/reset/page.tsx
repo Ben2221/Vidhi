@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import PublicPage, { useLinkToken } from "@/components/PublicPage";
-import { api, setToken } from "@/lib/api";
+import { api, setSignedIn } from "@/lib/api";
 
 export default function ResetPage() {
   const token = useLinkToken();
@@ -28,7 +28,7 @@ export default function ResetPage() {
   const ask = () => api<{ message: string }>("/auth/password/forgot", { method: "POST", json: { email } }).then((r) => r.message);
   const reset = async () => {
     await api("/auth/password/reset", { method: "POST", json: { token, new_password: password } });
-    setToken(null);
+    setSignedIn(false);
     return "Your password is changed and every session has ended.";
   };
 

@@ -130,6 +130,10 @@ def get_settings() -> Settings:
         raise RuntimeError("VIDHI_MAIL_BACKEND=log writes sign-in links to the log; use smtp or none in production")
     if s.require_verified_email and s.mail_backend == "none":
         raise RuntimeError("VIDHI_REQUIRE_VERIFIED_EMAIL needs VIDHI_MAIL_BACKEND")
+    if "*" in s.cors_origin_list:
+        raise RuntimeError("VIDHI_CORS_ORIGINS must name each web address. \"*\" would let any site act for a signed-in user")
+    if s.env == "prod" and not s.public_api_url.startswith(("https://", "http://localhost")):
+        warnings.warn("VIDHI_PUBLIC_API_URL is not https: the session cookie can be read on the network", stacklevel=2)
     if s.court_source not in ("off", "file"):
         raise RuntimeError("VIDHI_COURT_SOURCE must be off or file")
     if s.court_source != "off" and not (s.court_source_name and s.court_source_path and s.court_source_terms_reviewed_on):

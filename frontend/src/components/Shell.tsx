@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import NoticeCount from "@/components/NoticeCount";
-import { api, getToken, setToken, type Me } from "@/lib/api";
+import { api, setSignedIn, signedIn, type Me } from "@/lib/api";
 
 const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext);
@@ -22,7 +22,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isPublic) return;
-    if (!getToken()) {
+    if (!signedIn()) {
       router.replace("/login");
       return;
     }
@@ -34,8 +34,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }, [me?.tenant_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function switchFirm(tenant_id: string) {
-    const r = await api<{ access_token: string }>("/auth/switch", { method: "POST", json: { tenant_id } });
-    setToken(r.access_token);
+    await api("/auth/switch", { method: "POST", json: { tenant_id } });
+    setSignedIn(true);
     window.location.href = "/matters"; // a full load, so nothing from the previous firm stays on screen
   }
 
@@ -70,7 +70,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           className="ghost"
           onClick={async () => {
             await api("/auth/logout", { method: "POST" }).catch(() => undefined);
-            setToken(null);
+            setSignedIn(false);
             router.replace("/login");
           }}
         >

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import secrets
+from urllib.parse import urlsplit
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .. import accounts, audit, metrics, ratelimit
+from ..config import get_settings
 from ..db import get_db, system_session
-from ..deps import POLICY_DEFAULTS, Ctx, bearer, firm_policy, get_ctx, require_tenant_admin
+from ..deps import COOKIE, POLICY_DEFAULTS, Ctx, firm_policy, get_ctx, require_tenant_admin, session_token
 from ..mailer import Mail, deliver, get_mailer
 from ..models import Invitation, Membership, Tenant, User, UserSession, utcnow
 from ..schemas import (CodeIn, EmailIn, InviteAcceptIn, InviteIn, InviteOut, LinkIn, LoginIn, MemberIn, MemberOut, MeOut,
@@ -33,11 +35,25 @@ def _throttle(*checks: tuple[str, str], message: str = "Too many attempts. Try a
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message, {"Retry-After": str(int(wait) + 1)})
 
 
+def _cookie_path() -> str:
+    return urlsplit(get_settings().public_api_url).path or "/"
+
+
+def _signed_in(request: Request, response: Response, token: str) -> TokenOut:
+    """API clients get the token. The web application asks for a cookie instead, so that no script can read the session."""
+    if request.headers.get("X-Vidhi-Session") != "cookie":
+        return TokenOut(access_token=token)
+    s = get_settings()
+    response.set_cookie(COOKIE, token, max_age=s.jwt_ttl_minutes * 60, path=_cookie_path(), httponly=True, samesite="strict",
+                        secure=s.public_api_url.startswith("https://"))
+    return TokenOut(access_token="")
+
+
 # --- sign-up, sign-in, sessions ------------------------------------------------------------
 
 
 @router.post("/auth/register", response_model=TokenOut, status_code=201)
-def register(body: RegisterIn, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def register(body: RegisterIn, request: Request, response: Response, tasks: BackgroundTasks, db: Session = Depends(get_db)):
     ip = _ip(request)
     _throttle(("register", ip), message="Too many new accounts from this network. Try again later.")
     ratelimit.get("register").hit(ip)  # counted whether or not the address is free, so it cannot be used to test many
@@ -53,7 +69,7 @@ def register(body: RegisterIn, request: Request, tasks: BackgroundTasks, db: Ses
         tasks.add_task(deliver, accounts.verify_mail(user, accounts.issue_token(db, user, "verify", accounts.VERIFY_TTL)))
     token = accounts.start_session(db, user, tenant.id, _client(request))
     audit.record(db, tenant_id=tenant.id, actor_id=user.id, action="tenant.create", resource_type="tenant", resource_id=tenant.id)
-    return TokenOut(access_token=token)
+    return _signed_in(request, response, token)
 
 
 def _home_firm(db: Session, user: User) -> str | None:
@@ -66,7 +82,7 @@ def _home_firm(db: Session, user: User) -> str | None:
 
 
 @router.post("/auth/login", response_model=TokenOut)
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     email, ip = body.email.lower(), _ip(request)
 
     def failed(reason: str, error: HTTPException) -> HTTPException:
@@ -101,12 +117,13 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     token = accounts.start_session(db, user, tenant_id, _client(request))
     audit.record(db, tenant_id=tenant_id, actor_id=user.id, action="auth.login", resource_type="user", resource_id=user.id)
     metrics.logins.inc("success")
-    return TokenOut(access_token=token)
+    return _signed_in(request, response, token)
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+def logout(response: Response, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     accounts.end_sessions(db, ctx.user_id, only=ctx.session_id)
+    response.delete_cookie(COOKIE, path=_cookie_path())
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="auth.logout", resource_type="user", resource_id=ctx.user_id)
 
 
@@ -145,7 +162,7 @@ def my_firms(ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
 
 
 @router.post("/auth/switch", response_model=TokenOut)
-def switch_firm(body: SwitchIn, request: Request, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+def switch_firm(body: SwitchIn, request: Request, response: Response, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     """Open another of the user's firms. The old session ends, so one tab cannot keep acting in the previous firm."""
     member = db.scalar(select(Membership).where(Membership.user_id == ctx.user_id, Membership.tenant_id == body.tenant_id,
                                                 Membership.status == "active"))
@@ -155,14 +172,14 @@ def switch_firm(body: SwitchIn, request: Request, ctx: Ctx = Depends(get_ctx), d
     token = accounts.start_session(db, ctx.user, member.tenant_id, _client(request))
     audit.record(db, tenant_id=member.tenant_id, actor_id=ctx.user_id, action="auth.switch_firm", resource_type="tenant",
                  resource_id=member.tenant_id)
-    return TokenOut(access_token=token)
+    return _signed_in(request, response, token)
 
 
 # --- passwords and e-mail addresses -----------------------------------------------------------
 
 
 @router.post("/auth/password", response_model=TokenOut)
-def change_password(body: PasswordChangeIn, request: Request, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+def change_password(body: PasswordChangeIn, request: Request, response: Response, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     """Change password and revoke every other session (older tokens stop working)."""
     user = db.get(User, ctx.user_id)
     _confirm_password(db, ctx, user, body.current_password, "auth.password.change")
@@ -172,7 +189,7 @@ def change_password(body: PasswordChangeIn, request: Request, ctx: Ctx = Depends
     token = accounts.start_session(db, user, ctx.tenant_id, _client(request))
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="auth.password.change", resource_type="user",
                  resource_id=ctx.user_id)
-    return TokenOut(access_token=token)
+    return _signed_in(request, response, token)
 
 
 def _confirm_password(db: Session, ctx: Ctx, user: User, password: str, action: str) -> None:
@@ -362,7 +379,8 @@ def look_up_invitation(body: LinkIn, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/invitations/accept", response_model=TokenOut)
-def accept_invitation(body: InviteAcceptIn, request: Request, creds=Depends(bearer), db: Session = Depends(get_db)):
+def accept_invitation(body: InviteAcceptIn, request: Request, response: Response, sent: str | None = Depends(session_token),
+                      db: Session = Depends(get_db)):
     """New people choose a password here. People with an account must be signed in to it."""
     inv = _open_invitation(db, body.token)
     user = db.scalar(select(User).where(User.email == inv.email))
@@ -374,7 +392,10 @@ def accept_invitation(body: InviteAcceptIn, request: Request, creds=Depends(bear
         db.add(user)
         db.flush()
     else:
-        ctx = get_ctx(request, creds, db) if creds else None
+        try:
+            ctx = get_ctx(request, sent, db)
+        except HTTPException:  # not signed in, or no longer
+            ctx = None
         if ctx is None or ctx.user_id != user.id:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED,
                                 {"code": "sign_in", "message": f"Sign in as {inv.email} to accept this invitation"})
@@ -391,7 +412,7 @@ def accept_invitation(body: InviteAcceptIn, request: Request, creds=Depends(bear
     token = accounts.start_session(db, user, inv.tenant_id, _client(request))
     audit.record(db, tenant_id=inv.tenant_id, actor_id=user.id, action="member.join", resource_type="user",
                  resource_id=user.id, detail={"role": inv.role, "invited_by": inv.invited_by})
-    return TokenOut(access_token=token)
+    return _signed_in(request, response, token)
 
 
 # --- team management -------------------------------------------------------------------

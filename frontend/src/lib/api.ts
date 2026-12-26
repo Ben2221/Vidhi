@@ -1,15 +1,17 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 
-const TOKEN_KEY = "vidhi.token";
+// The session is in a cookie that scripts cannot read. This only marks that there is one, and changes with every sign-in.
+const MARK = "vidhi.signed-in";
 
-export function getToken(): string | null {
+export function signedIn(): string | null {
   if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_KEY);
+  return window.localStorage.getItem(MARK);
 }
 
-export function setToken(token: string | null) {
-  if (token) window.localStorage.setItem(TOKEN_KEY, token);
-  else window.localStorage.removeItem(TOKEN_KEY);
+export function setSignedIn(yes: boolean) {
+  window.localStorage.removeItem("vidhi.token"); // earlier versions kept the session itself here
+  if (yes) window.localStorage.setItem(MARK, crypto.randomUUID?.() ?? String(Math.random()));
+  else window.localStorage.removeItem(MARK);
 }
 
 export class ApiError extends Error {
@@ -30,17 +32,17 @@ function detail(body: unknown, fallback: string): string {
 
 export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  headers.set("X-Vidhi-Session", "cookie");
+  const mark = signedIn();
   let body = init.body;
   if (init.json !== undefined) {
     headers.set("Content-Type", "application/json");
     body = JSON.stringify(init.json);
   }
-  const res = await fetch(`${API_URL}${path}`, { ...init, headers, body });
+  const res = await fetch(`${API_URL}${path}`, { ...init, headers, body, credentials: "include" });
   // A late answer to a request from before signing out must not reload the page the user is on now.
-  if (res.status === 401 && token && getToken() === token && !path.startsWith("/auth/")) {
-    setToken(null);
+  if (res.status === 401 && mark && signedIn() === mark && !path.startsWith("/auth/")) {
+    setSignedIn(false);
     window.location.href = "/login";
   }
   if (!res.ok) {
@@ -98,7 +100,7 @@ export async function runJob<T>(path: string, json: unknown, onUpdate?: (j: Job<
 
 /** Download an authenticated binary (original document, export zip, calendar). */
 export async function download(path: string, filename: string, open = false) {
-  const res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${getToken() ?? ""}` } });
+  const res = await fetch(`${API_URL}${path}`, { credentials: "include" });
   if (!res.ok) throw new ApiError(res.status, `Download failed (${res.status})`);
   const url = URL.createObjectURL(await res.blob());
   if (open) {

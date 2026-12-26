@@ -57,9 +57,9 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=s.cors_origin_list,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-Vidhi-Session"],
         expose_headers=["X-Correlation-ID", "X-Content-SHA256", "Content-Disposition"],
     )
 

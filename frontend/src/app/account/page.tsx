@@ -5,7 +5,7 @@ import CalendarFeed from "@/components/CalendarFeed";
 import Reminders from "@/components/Reminders";
 import SecurityPanel from "@/components/SecurityPanel";
 import { useMe } from "@/components/Shell";
-import { api, setToken, type Me } from "@/lib/api";
+import { api, setSignedIn, type Me } from "@/lib/api";
 
 export default function AccountPage() {
   const shellMe = useMe();
@@ -23,11 +23,11 @@ export default function AccountPage() {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ access_token: string }>("/auth/password", {
+      await api("/auth/password", {
         method: "POST",
         json: { current_password: form.current_password, new_password: form.new_password },
       });
-      setToken(r.access_token);
+      setSignedIn(true);
       setForm({ current_password: "", new_password: "", confirm: "" });
       setMsg({ ok: true, text: "Password changed. You have been signed out everywhere else." });
     } catch (err) {
