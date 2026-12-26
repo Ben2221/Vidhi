@@ -366,3 +366,31 @@ def test_every_alert_uses_a_metric_that_exists_and_is_in_the_runbook(client):
             assert name in gauges or base in labels, f"{r['alert']}: {name}"
             used = set(re.findall(r'(\w+)(?==~|!=|=)', selector))
             assert used <= labels.get(base, set()), f"{r['alert']}: {used}"
+
+
+def test_backup_tools_of_another_version_are_refused(client, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from app import backup
+
+    class Server:
+        def connect(self):
+            return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, _):
+            return SimpleNamespace(scalar=lambda: "160004")
+
+    monkeypatch.setattr(backup, "get_engine", Server)
+    said = {"text": "pg_restore (PostgreSQL) 18.1"}
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=said["text"]))
+    with pytest.raises(backup.BackupError, match="version 16 tools"):
+        backup._require_same_version("pg_restore")
+    said["text"] = "pg_restore (PostgreSQL) 16.4 (Ubuntu 16.4-1)"
+    backup._require_same_version("pg_restore")

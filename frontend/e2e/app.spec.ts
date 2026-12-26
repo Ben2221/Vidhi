@@ -380,7 +380,7 @@ test("the page runs only its own scripts, and still opens an original file", asy
   const popup = context.waitForEvent("page");
   await page.getByRole("button", { name: "Original", exact: true }).click();
   const opened = await popup;
-  expect(await opened.evaluate(() => document.contentType)).toBe("application/pdf");
+  await expect.poll(() => opened.evaluate(() => document.contentType)).toBe("application/pdf"); // the new tab starts empty
 });
 
 test("a matter on hold cannot be deleted, and the firm chooses how long to keep things", async ({ page }) => {

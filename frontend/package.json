@@ -9,6 +9,9 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
   },
+  "overrides": {
+    "postcss": "^8.5.35"
+  },
   "dependencies": {
     "next": "^15.5.0",
     "react": "^19.1.0",

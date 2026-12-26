@@ -18,7 +18,7 @@ python -m app.backup check /secure/backups/vidhi-20261226T010000Z
 ```
 
 - Use a superuser, or a role with `BYPASSRLS`. The application's own role sees one firm at a time, and the command refuses to run with it.
-- `pg_dump` and `pg_restore` must be at least as new as the server. `VIDHI_PG_BIN` names their folder. The API image does not contain them: run the command from a machine that has them and that can reach both the database and the file store.
+- `pg_dump` and `pg_restore` must have the same major version as the server, for example 16 for PostgreSQL 16. The command checks this and refuses others, because a dump from newer tools cannot be restored into an older server. `VIDHI_PG_BIN` names their folder. The API image does not contain them: run the command from a machine that has them and that can reach both the database and the file store.
 - **The backup holds every client file unencrypted.** Keep it on encrypted storage that few people can reach, in the region agreed with the firms.
 - The keys are not in the backup. Store `VIDHI_JWT_SECRET`, `VIDHI_DATA_KEY` and `VIDHI_AUDIT_KEY` in a secrets manager. Without the data key every authenticator app must be set up again. Without the audit key old seals cannot be checked.
 - The command exits with an error and names each file that is missing or does not match its checksum. Do not ignore that.

@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 1, // the tests share one server
   use: {
     baseURL: WEB,
-    channel: process.env.CI ? undefined : "chrome",
+    channel: process.env.CI ? "chromium" : "chrome", // the full browser: the smaller headless one cannot show a PDF
     locale: "en-IN",
     trace: "retain-on-failure",
   },

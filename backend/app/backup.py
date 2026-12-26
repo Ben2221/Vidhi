@@ -5,7 +5,7 @@
     python -m app.backup restore BACKUP        into an EMPTY database and an EMPTY store, then verified row by row
 
 Run it with a VIDHI_DATABASE_URL whose role may read every row: a superuser, or a role with BYPASSRLS. Row-level security
-binds the application role, and the tables' owner as well. PostgreSQL needs pg_dump and pg_restore of the server's version (VIDHI_PG_BIN names their folder). The
+binds the application role, and the tables' owner as well. PostgreSQL needs pg_dump and pg_restore of the server's major version (VIDHI_PG_BIN names their folder). The
 database is copied first. Files never change once stored, so a file that a row points to is there unless it was deleted in
 the meantime; `create` reports those.
 
@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -41,10 +42,29 @@ class BackupError(Exception):
     pass
 
 
-def _pg(tool: str, *args: str) -> None:
-    url = make_url(get_settings().database_url)
+def _exe(tool: str) -> str:
     folder = os.environ.get("VIDHI_PG_BIN")
-    exe = str(Path(folder) / tool) if folder else tool
+    return str(Path(folder) / tool) if folder else tool
+
+
+def _require_same_version(tool: str) -> None:
+    """Newer tools write settings that an older server refuses, and older tools cannot read what newer ones wrote.
+    Better to hear that when the backup is made than on the day it is needed."""
+    try:
+        said = subprocess.run([_exe(tool), "--version"], capture_output=True, text=True, check=True).stdout  # noqa: S603 - fixed program, no shell
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise BackupError(f"{tool} was not found. Install the PostgreSQL client tools, or set VIDHI_PG_BIN to their folder") from exc
+    found = re.search(r"(\d+)", said)
+    with get_engine().connect() as c:
+        server = int(c.execute(text("SHOW server_version_num")).scalar()) // 10000
+    if not found or int(found[1]) != server:
+        raise BackupError(f"The server is PostgreSQL {server}, but this is {said.strip()}. Set VIDHI_PG_BIN to the folder of the version {server} tools")
+
+
+def _pg(tool: str, *args: str) -> None:
+    _require_same_version(tool)
+    url = make_url(get_settings().database_url)
+    exe = _exe(tool)
     env = {**os.environ, "PGPASSWORD": url.password or ""}  # not on the command line, where others could read it
     where = ["-h", url.host or "localhost", "-p", str(url.port or 5432), "-U", url.username or "postgres"]
     r = subprocess.run([exe, *where, *args], env=env, capture_output=True, text=True, check=False)  # noqa: S603 - fixed program, no shell

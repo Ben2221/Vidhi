@@ -24,5 +24,5 @@ export const apiEnv = {
 
 /** What an operator does on the server. */
 export function grantPlatformAdmin(email: string) {
-  execFileSync(path.resolve("../backend", python), ["-m", "app.platform_admin", "grant", email, "--yes"], { cwd: "../backend", env: { ...process.env, ...apiEnv } });
+  execFileSync(python.includes("/") || python.includes("\\") ? path.resolve("../backend", python) : python, ["-m", "app.platform_admin", "grant", email, "--yes"], { cwd: "../backend", env: { ...process.env, ...apiEnv } });
 }
