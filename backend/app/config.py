@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     public_api_url: str = "http://localhost:8000/api"
 
     max_upload_mb: int = 50
+    # Files are read in a separate process with these limits. Turn isolation off only for tests.
+    parser_isolation: bool = True
+    parser_timeout_seconds: int = 900  # keep below ingestion_stale_minutes
+    parser_memory_mb: int = 2048  # Linux only
+    max_document_pages: int = 3000
+    # Tesseract language codes joined by "+". Codes that are not installed are skipped.
+    ocr_languages: str = "eng+hin"
     # Run ingestion in-process after upload. Set false and run `python -m app.worker` separately.
     inline_worker: bool = True
     ingestion_max_attempts: int = 3

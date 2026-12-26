@@ -193,7 +193,7 @@ Ordered by priority within each group.
 
 ### Trust and legal accuracy
 
-**D1. "Verified" means only that the quotation exists.** Reproduced. Location: [validation.py](../backend/app/ai/validation.py)
+**D1. "Verified" means only that the quotation exists.** **Fixed after the audit.** Reproduced. Location: [validation.py](../backend/app/ai/validation.py)
 
 - "The goods were never delivered", citing "The goods were delivered on 2 June 2021", is marked supported and the run passes.
 - An `analysis` statement with an invented quotation still leaves the run marked as passed. The individual citation is flagged, but the overall badge is green.
@@ -202,13 +202,13 @@ Ordered by priority within each group.
 
 Fix: fail the run on any citation that does not check out; require statements of law to cite an authority; add checks that dates, amounts and negation match the quotation; relabel the badge "quotation found" until support is assessed.
 
-**D6. High Court appeal deadline omits commercial matters.** Reproduced. Location: [diary.py](../backend/app/diary.py)
+**D6. High Court appeal deadline omits commercial matters.** **Fixed after the audit.** Reproduced. Location: [diary.py](../backend/app/diary.py)
 The calculator returns 90 days for a first appeal to the High Court and says nothing about commercial disputes. Section 13 of the Commercial Courts Act, 2015 sets 60 days for those appeals. A lawyer relying on the result could file late. A practising advocate should confirm this and review every rule before the calculator is used on live matters.
 
-**D7. Both versions of a replaced document are used as evidence.** Reproduced. Location: [retrieval.py](../backend/app/retrieval.py)
+**D7. Both versions of a replaced document are used as evidence.** **Fixed after the audit.** Reproduced. Location: [retrieval.py](../backend/app/retrieval.py)
 When a newer `agreement.pdf` is uploaded, questions draw on both versions, and the model is not told which is current.
 
-**D8. A future amendment replaces the law in force.** Reproduced. Location: [research.py](../backend/app/routers/research.py)
+**D8. A future amendment replaces the law in force.** **Fixed after the audit.** Reproduced. Location: [research.py](../backend/app/routers/research.py)
 Loading a version effective in 2030 immediately hides the current text. Separately, any "decided from" or "decided to" filter removes every Act, because Acts have an effective date and no decision date.
 
 ### Failures in ordinary use
@@ -216,13 +216,13 @@ Loading a version effective in 2030 immediately hides the current text. Separate
 **D2. Hindi names break downloads.** **Fixed after the audit.** Reproduced. Locations: [documents.py](../backend/app/routers/documents.py), [matters.py](../backend/app/routers/matters.py), [research.py](../backend/app/routers/research.py)
 Downloading a file named `वादपत्र.pdf`, exporting a matter titled `राम बनाम श्याम`, and exporting its draft to Word all fail with `UnicodeEncodeError`. The cause is non-Latin text in the `Content-Disposition` header.
 
-**D4. Most Indian scripts are invisible to search.** Reproduced. Locations: [retrieval.py](../backend/app/retrieval.py), [extract.py](../backend/app/ingestion/extract.py)
+**D4. Most Indian scripts are invisible to search.** **Fixed after the audit.** Reproduced. Locations: [retrieval.py](../backend/app/retrieval.py), [extract.py](../backend/app/ingestion/extract.py)
 Only Latin and Devanagari characters are recognised. Tamil, Bengali and Kannada samples produced no search terms, and their pages would be treated as blank scans. OCR runs in English only.
 
 **D5. Regenerating a chronology undoes review work.** **Fixed after the audit.** Reproduced. Location: [workflows.py](../backend/app/ai/workflows.py)
 Approved events reappear as duplicate suggestions, and rejected events come back.
 
-**D9. Password-protected PDFs are retried and then fail with a technical error.** Reproduced. The user sees `FileNotDecryptedError` rather than an instruction to upload an unlocked copy.
+**D9. Password-protected PDFs are retried and then fail with a technical error.** **Fixed after the audit.** Reproduced. The user sees `FileNotDecryptedError` rather than an instruction to upload an unlocked copy.
 
 ### Security defects
 
@@ -244,7 +244,7 @@ What is already good: permission checks run before retrieval; cross-firm and mat
 | S3 | Tenant isolation relies on every query being written correctly; there is no row-level security behind it | High | By reading |
 | S4 | No multi-factor authentication or password reset; 12-hour token in `localStorage`, and signing out does not revoke it | High | By reading |
 | S5 | No limit on AI use per user or firm | High | By reading |
-| S6 | A small Word file can expand enormously: a 199 KB file holding 200 MB passed validation. Parsing has no time or memory limit | Medium | Reproduced |
+| S6 | A small Word file can expand enormously: a 199 KB file holding 200 MB passed validation. Parsing has no time or memory limit | Medium | Reproduced; fixed |
 | S7 | Filenames and authority titles are placed unescaped in the prompt, so a crafted filename can forge a source entry. Page text is escaped | Medium | Reproduced; fixed |
 | S8 | Approval is not consistently restricted: staff can approve chronology events, though not drafts. Renaming an approved draft keeps its approval | Medium | Reproduced |
 | S9 | View-only users can add research drafts to a matter and export the whole file | Medium | Reproduced |

@@ -34,20 +34,21 @@ def research_search(
     court: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    as_of: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
     include_superseded: bool = False,
     k: int = Query(default=20, le=50),
     ctx: Ctx = Depends(get_ctx),
     db: Session = Depends(get_db),
 ):
     hits = search_authorities(db, q, k=k, authority_type=authority_type, court=court, date_from=date_from,
-                              date_to=date_to, current_only=not include_superseded)
+                              date_to=date_to, current_only=not include_superseded, as_of=as_of)
     return [{"score": h.score, "passage_id": h.source_id.removeprefix("A:"), "text": h.text, **h.meta} for h in hits]
 
 
 @router.post("/research/notes")
 def create_note(body: ResearchIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     matter = load_matter(db, ctx, body.matter_id) if body.matter_id else None
-    filters = {k: v for k, v in body.model_dump(include={"authority_type", "court", "date_from", "date_to"}).items() if v}
+    filters = {k: v for k, v in body.model_dump(include={"authority_type", "court", "date_from", "date_to", "as_of"}).items() if v}
     result = research_note(db, ctx, body.question, matter, filters)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.research_note", resource_type="draft",
                  resource_id=result["draft_id"], detail={"matter_id": body.matter_id, "validation": result["validation"]})

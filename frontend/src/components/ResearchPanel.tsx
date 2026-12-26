@@ -23,7 +23,7 @@ type Hit = Source & { authority_type: string; decision_date?: string; effective_
 
 export default function ResearchPanel({ matterId }: { matterId: string | null }) {
   const [q, setQ] = useState("");
-  const [filters, setFilters] = useState({ authority_type: "", court: "", date_from: "", date_to: "" });
+  const [filters, setFilters] = useState({ authority_type: "", court: "", date_from: "", date_to: "", as_of: "" });
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState<"" | "search" | "note">("");
@@ -80,10 +80,12 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
             <option value="notification">Notifications</option>
           </select>
           <input placeholder="Court / issuer" value={filters.court} onChange={(e) => setFilters({ ...filters, court: e.target.value })} style={{ width: 200 }} />
-          <label style={{ margin: 0 }}>Decided from</label>
+          <label style={{ margin: 0 }}>Dated from</label>
           <input type="date" value={filters.date_from} onChange={(e) => setFilters({ ...filters, date_from: e.target.value })} style={{ width: 150 }} />
           <label style={{ margin: 0 }}>to</label>
           <input type="date" value={filters.date_to} onChange={(e) => setFilters({ ...filters, date_to: e.target.value })} style={{ width: 150 }} />
+          <label style={{ margin: 0 }} title="Use the version of each Act, rule or notification in force on this date">Law as on</label>
+          <input type="date" value={filters.as_of} onChange={(e) => setFilters({ ...filters, as_of: e.target.value })} style={{ width: 150 }} />
         </div>
         <div className="row">
           <button disabled={!!busy}>{busy === "search" ? "Searching…" : "Search passages"}</button>
@@ -140,6 +142,7 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
                   {h.court_or_issuer} · {h.decision_date ?? h.effective_date ?? "date unknown"} · {h.locator} · v{h.version}
                 </span>
                 <span className="badge">{h.authority_type}</span>
+                {h.superseded && <span className="badge warn">replaced by a later version</span>}
               </div>
               <div className="text">{h.text}</div>
             </div>

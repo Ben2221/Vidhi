@@ -26,7 +26,7 @@ router = APIRouter(tags=["workspace"])
 @router.post("/matters/{matter_id}/ask")
 def ask(matter_id: str, body: AskIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id)  # authorization before retrieval
-    result = answer_question(db, ctx, m, body.question, body.document_ids)
+    result = answer_question(db, ctx, m, body.question, body.document_ids, body.include_older_versions)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.matter_qa", resource_type="ai_execution",
                  resource_id=result["execution_id"], detail={"matter_id": m.id, "validation": result["validation"]})
     return result

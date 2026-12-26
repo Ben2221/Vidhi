@@ -143,9 +143,21 @@ docker compose up --build
 
 A one-shot `migrate` service runs `alembic upgrade head` before the API and worker start. Documents go to a private MinIO bucket with server-side encryption. The Compose file has not been run on this machine (no Docker available), but its parts are tested: migrations and the full test suite against PostgreSQL, and the S3 store against a mocked S3.
 
+### What the citation badges mean
+
+"Quote found" means the quotation appears word for word in the cited page. "Check" marks a statement whose date, figure or negation does not match its quotation, or a statement of law that cites only a case document. Neither proves that the quotation supports the statement; an advocate has to read it.
+
+### Replaced documents
+
+Uploading a new file under the same name creates a new version. If most of the words match, answers, research notes, chronologies and case reviews use only the newest version and say which versions were left out. Different files that share a name, such as two called `scan.pdf`, are both used.
+
+### Reading untrusted files
+
+Uploads are parsed in a separate process with a time limit, a page limit and (on Linux) a memory limit, without database, storage or AI credentials in its environment. See the `VIDHI_PARSER_*` settings. This contains crashes and oversized files; it is not a full sandbox.
+
 ### OCR
 
-Scanned pages are kept and flagged as low-confidence rather than dropped. To OCR them, install Tesseract and `pip install -e ".[ocr]"`. Benchmark Tesseract against real Indian court scans before relying on it, as the roadmap recommends.
+Scanned pages are kept and flagged as low-confidence rather than dropped. To OCR them, install Tesseract and `pip install -e ".[ocr]"`, and set `VIDHI_OCR_LANGUAGES` to the scripts you need (default `eng+hin`; languages that are not installed are skipped). Benchmark Tesseract against real Indian court scans before relying on it, as the roadmap recommends.
 
 ### PostgreSQL and migrations
 

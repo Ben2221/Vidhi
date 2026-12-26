@@ -165,6 +165,7 @@ class PageOut(ORM):
 class AskIn(BaseModel):
     question: str = Field(min_length=3, max_length=4000)
     document_ids: list[str] | None = None
+    include_older_versions: bool = False
 
 
 class FeedbackIn(BaseModel):
@@ -335,6 +336,7 @@ class ResearchIn(BaseModel):
     court: str | None = None
     date_from: str | None = None
     date_to: str | None = None
+    as_of: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class DraftOut(ORM):

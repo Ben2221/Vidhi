@@ -21,10 +21,15 @@ function label(c: Citation): string {
 
 export function ValidationBadge({ v }: { v: Validation }) {
   if (v.citations_total === 0) return <span className="badge warn">no citations</span>;
+  const bad = v.citations_verified < v.citations_total || v.unsupported_statements > 0;
   return (
-    <span className={`badge ${v.passed ? "ok" : "bad"}`}>
-      {v.citations_verified}/{v.citations_total} citations verified
+    <span
+      className={`badge ${v.passed ? "ok" : bad ? "bad" : "warn"}`}
+      title="Checks that each quotation appears word for word in its source. It does not check that the quotation proves the statement: read it."
+    >
+      {v.citations_verified}/{v.citations_total} quotes found
       {v.unsupported_statements > 0 && ` · ${v.unsupported_statements} unsupported`}
+      {(v.statements_to_check ?? 0) > 0 && ` · ${v.statements_to_check} to check`}
     </span>
   );
 }
@@ -39,13 +44,18 @@ export function Statements({ statements, matterId }: { statements: Statement[]; 
             {s.supported === false && <span className="badge bad" style={{ marginRight: 6 }}>unsupported - verify</span>}
             {s.text}
           </div>
+          {s.checks?.map((c, j) => (
+            <div key={j} className="small">
+              <span className="badge warn">check</span> {c}
+            </div>
+          ))}
           {s.citations.map((c, j) => {
             const href = citationHref(matterId, c);
             return (
               <div key={j}>
                 <span className="cite">
                   <span className={`badge ${c.verified ? "ok" : "bad"}`} title={c.problem ?? "Quote found verbatim in source"}>
-                    {c.verified ? "verified" : c.problem === "unknown_source_id" ? "unknown source" : "quote not found"}
+                    {c.verified ? "quote found" : c.problem === "unknown_source_id" ? "unknown source" : "quote not found"}
                   </span>
                   {href ? <Link href={href}>{label(c)}</Link> : <span>{label(c)}</span>}
                 </span>
@@ -74,6 +84,7 @@ export function Sources({ sources, matterId }: { sources: Source[]; matterId: st
                 <strong>[{s.label}]</strong>
                 {href ? <Link href={href}>{name}</Link> : name}
                 {s.low_confidence && <span className="badge warn">low-confidence text</span>}
+                {s.superseded && <span className="badge warn">older version</span>}
                 <span className="muted grow" style={{ textAlign: "right" }}>
                   score {s.score}
                 </span>

@@ -31,14 +31,14 @@ Do these first. They are independent, so each can be its own commit.
 | Done: encode download filenames correctly (RFC 5987) in one shared helper | D2 | S | `routers/documents.py`, `matters.py`, `research.py` |
 | Done: leave quarantined and unscanned files out of exports, and list them in the manifest | D3, S2 | S | `routers/matters.py` |
 | Done: stop regeneration from duplicating approved events or reviving rejected ones | D5 | S | `ai/workflows.py` |
-| Tighten citation validation, and rename the badge | D1 | M | `ai/validation.py`, `components/Grounded.tsx` |
+| Done: tighten citation validation, and rename the badge | D1 | M | `ai/validation.py`, `components/Grounded.tsx` |
 | Done: escape filenames, titles and focus text in prompts | S7 | S | `ai/workflows.py`, `ai/drafting.py` |
 | Done: require operator confirmation before granting platform admin rights | S1 | S | `deps.py`, `routers/auth.py` |
-| Limit expanded size, page count and parse time; reject locked PDFs with a clear message | S6, D9 | M | `ingestion/extract.py`, `pipeline.py` |
-| Recognise all major Indian scripts in search and extraction | D4 | M | `retrieval.py`, `ingestion/extract.py` |
-| Warn about commercial appeals, and record who reviewed each deadline rule and when | D6 | S | `diary.py`, `components/matter/TasksTab.tsx` |
-| Use the latest document version by default, and label older ones | D7 | S | `retrieval.py`, `ai/workflows.py` |
-| Select the statute version in force on a date; fix date filters for Acts | D8 | M | `routers/research.py`, `retrieval.py` |
+| Done: limit expanded size, page count and parse time; reject locked PDFs with a clear message | S6, D9 | M | `ingestion/extract.py`, `pipeline.py` |
+| Done: recognise all major Indian scripts in search and extraction | D4 | M | `retrieval.py`, `ingestion/extract.py` |
+| Done: warn about commercial appeals, and record who reviewed each deadline rule and when | D6 | S | `diary.py`, `components/matter/TasksTab.tsx` |
+| Done: use the latest document version by default, and label older ones | D7 | S | `retrieval.py`, `ai/workflows.py` |
+| Done: select the statute version in force on a date; fix date filters for Acts | D8 | M | `routers/research.py`, `retrieval.py` |
 
 ### 1B. Roles and accounts
 
@@ -162,6 +162,6 @@ A small pilot using synthetic or fully anonymised files can start after Phase 1.
 
 ## Next step
 
-The first batch of 1A is done: download filenames, quarantined files in exports, chronology regeneration, prompt escaping and platform-admin rights. Regression tests are in `backend/tests/test_phase1_fixes.py`.
+1A is done. Regression tests are in `backend/tests/test_phase1_fixes.py` and `test_phase1_grounding.py`. The deadline table still needs an advocate: every computed date says it has not been reviewed, and `RULES_REVIEWED_BY` in `diary.py` records the review once it happens.
 
-Next in 1A: citation validation (D1), Indian scripts (D4), document limits (S6, D9) and document versions (D7). The deadline warning (D6) should follow as soon as an advocate has confirmed the wording.
+Next: 1B, roles and accounts.

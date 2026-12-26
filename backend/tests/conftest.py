@@ -25,6 +25,7 @@ def _env(tmp_path, monkeypatch):
     monkeypatch.setenv("VIDHI_STORAGE_DIR", str(tmp_path / "objects"))
     monkeypatch.setenv("VIDHI_JWT_SECRET", "test-secret-" + "x" * 40)
     monkeypatch.setenv("VIDHI_INLINE_WORKER", "false")
+    monkeypatch.setenv("VIDHI_PARSER_ISOLATION", "false")  # tested on its own; a process per file is slow
     monkeypatch.setenv("VIDHI_LLM_PROVIDER", "offline")
     monkeypatch.setenv("VIDHI_PLATFORM_ADMINS", "admin@vidhi-platform.in")
     from app import config, db, storage

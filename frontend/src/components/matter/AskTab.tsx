@@ -16,6 +16,7 @@ export default function AskTab({ matterId }: { matterId: string }) {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
+  const [older, setOlder] = useState(false);
 
   async function ask(e: React.FormEvent) {
     e.preventDefault();
@@ -25,7 +26,7 @@ export default function AskTab({ matterId }: { matterId: string }) {
     setQuestion("");
     setTurns((t) => [{ question: q }, ...t]);
     try {
-      const answer = await api<Answer>(`/matters/${matterId}/ask`, { method: "POST", json: { question: q } });
+      const answer = await api<Answer>(`/matters/${matterId}/ask`, { method: "POST", json: { question: q, include_older_versions: older } });
       setTurns((t) => t.map((x, i) => (i === 0 ? { ...x, answer } : x)));
     } catch (err) {
       setTurns((t) => t.map((x, i) => (i === 0 ? { ...x, error: (err as Error).message } : x)));
@@ -55,7 +56,11 @@ export default function AskTab({ matterId }: { matterId: string }) {
         />
         <div className="row">
           <button disabled={busy}>{busy ? "Searching documents…" : "Ask"}</button>
-          <span className="muted small">Ctrl+Enter to send</span>
+          <span className="muted small grow">Ctrl+Enter to send</span>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", margin: 0 }}>
+            <input type="checkbox" checked={older} onChange={(e) => setOlder(e.target.checked)} style={{ width: "auto" }} />
+            Include older versions of replaced documents
+          </label>
         </div>
       </form>
 
@@ -78,7 +83,7 @@ export default function AskTab({ matterId }: { matterId: string }) {
               {t.answer.conflicts.length > 0 && (
                 <div>
                   <h3>Conflicting statements in the sources</h3>
-                  <ul>{t.answer.conflicts.map((c, j) => <li key={j}>{c}</li>)}</ul>
+                  <Statements statements={t.answer.conflicts} matterId={matterId} />
                 </div>
               )}
               {t.answer.missing_evidence.length > 0 && (

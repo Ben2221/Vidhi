@@ -75,6 +75,7 @@ def _configure_isolated_env(workdir: Path, provider: str) -> None:
     os.environ["VIDHI_DATABASE_URL"] = f"sqlite:///{(workdir / 'eval.db').as_posix()}"
     os.environ["VIDHI_STORAGE_DIR"] = str(workdir / "objects")
     os.environ["VIDHI_INLINE_WORKER"] = "false"
+    os.environ["VIDHI_PARSER_ISOLATION"] = "false"  # our own benchmark files
     os.environ["VIDHI_LLM_PROVIDER"] = provider
     os.environ.setdefault("VIDHI_JWT_SECRET", "eval-only-secret-not-used-for-auth-000000000")
     from .. import config, db, storage

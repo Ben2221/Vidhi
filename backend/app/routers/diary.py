@@ -111,7 +111,7 @@ def limitation_rules(ctx: Ctx = Depends(get_ctx)):
     return {
         "disclaimer": DISCLAIMER,
         "rules": [{"key": r.key, "label": r.label, "authority": r.authority, "trigger": r.trigger,
-                   "limitation_act": r.limitation_act, "note": r.note or r.outer_note or None} for r in RULES],
+                   "limitation_act": r.limitation_act, "note": r.note or r.caution or r.outer_note or None} for r in RULES],
     }
 
 

@@ -144,7 +144,7 @@ export type Citation = {
   source_url?: string;
 };
 
-export type Statement = { text: string; kind: string; supported?: boolean | null; citations: Citation[] };
+export type Statement = { text: string; kind: string; supported?: boolean | null; checks?: string[]; citations: Citation[] };
 
 export type Source = {
   label: string;
@@ -155,6 +155,7 @@ export type Source = {
   filename?: string;
   page_number?: number;
   low_confidence?: boolean;
+  superseded?: boolean;
   authority_id?: string;
   title?: string;
   citation?: string;
@@ -170,6 +171,7 @@ export type Validation = {
   citations_verified: number;
   citations_unknown_source: number;
   unsupported_statements: number;
+  statements_to_check?: number;
   passed: boolean;
 };
 
@@ -177,7 +179,7 @@ export type Answer = {
   execution_id: string;
   status: string;
   statements: Statement[];
-  conflicts: string[];
+  conflicts: Statement[];
   missing_evidence: string[];
   uncertainty: string;
   sources: Source[];

@@ -24,7 +24,8 @@ from ..db import session_factory
 from ..models import AuthorityPassage, Document, DocumentPage, LegalAuthority, utcnow
 from ..storage import get_store
 from .classify import classify
-from .extract import PARSER_VERSION, extract
+from .extract import PARSER_VERSION, FileRejected
+from .isolate import extract
 from .scan import ScannerUnavailable, get_scanner
 
 log = logging.getLogger("vidhi.ingestion")
@@ -130,6 +131,13 @@ def process_document(document_id: str, now: datetime | None = None) -> None:
             metrics.scanner_errors.inc()
             db.commit()
             log.error("malware scanner unavailable for document %s: %s", document_id, exc)
+        except FileRejected as exc:
+            # The file itself is the problem, so trying again cannot help.
+            db.rollback()
+            doc = db.get(Document, document_id)
+            doc.status, doc.error = "failed", str(exc)[:2000]
+            db.commit()
+            log.warning("document %s rejected by the parser: %s", document_id, exc)
         except Exception as exc:  # noqa: BLE001
             db.rollback()
             doc = db.get(Document, document_id)

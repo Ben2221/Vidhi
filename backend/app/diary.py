@@ -35,7 +35,11 @@ class Rule:
     outer: Step | None = None  # last date the court may allow, counted on from the primary due date
     outer_note: str = ""
     note: str = ""
+    caution: str = ""  # shown as a warning with every computed date
 
+
+_COMMERCIAL_APPEAL = ("If this is a commercial dispute under the Commercial Courts Act, 2015, do not use this rule: s. 13 of "
+                      "that Act gives 60 days from the judgment or order.")
 
 RULES: tuple[Rule, ...] = (
     Rule("written_statement", "Written statement (civil suit)", "CPC Order VIII Rule 1",
@@ -48,9 +52,11 @@ RULES: tuple[Rule, ...] = (
          outer=Step(90, "days", "outer limit 120 days from service"),
          outer_note="Court may allow up to 120 days from service, on costs. After that the right to file is forfeited."),
     Rule("appeal_high_court", "First appeal from a decree, to the High Court", "Limitation Act, 1963, Art. 116(a)",
-         "Date of the decree", (Step(90, "days", "90 days from the decree"),), True),
+         "Date of the decree", (Step(90, "days", "90 days from the decree"),), True,
+         caution=_COMMERCIAL_APPEAL),
     Rule("appeal_other_court", "First appeal from a decree, to any other court", "Limitation Act, 1963, Art. 116(b)",
-         "Date of the decree", (Step(30, "days", "30 days from the decree"),), True),
+         "Date of the decree", (Step(30, "days", "30 days from the decree"),), True,
+         caution=_COMMERCIAL_APPEAL),
     Rule("review", "Review of a judgment (court other than the Supreme Court)", "Limitation Act, 1963, Art. 124",
          "Date of the decree or order", (Step(30, "days", "30 days from the decree or order"),), True),
     Rule("arbitration_s34", "Petition to set aside an arbitral award", "Arbitration and Conciliation Act, 1996, s. 34(3)",
@@ -69,10 +75,14 @@ RULES: tuple[Rule, ...] = (
           Step(1, "months", "complaint within one month of the cause of action")), False,
          note="Counting follows Saketh India Ltd. v. India Securities Ltd. (1999) 3 SCC 1: the day the cause of action arises is excluded."),
 )
+# Set to the reviewing advocate's name and date once the table above has been checked by one.
+RULES_REVIEWED_BY: str | None = None
 RULES_BY_KEY = {r.key: r for r in RULES}
 
 DISCLAIMER = ("Computed by Vidhi from the start date you entered. Check the period, the start date and any "
               "exclusions against the statute and the court's holiday list before relying on it.")
+if RULES_REVIEWED_BY is None:
+    DISCLAIMER += " Vidhi's table of periods has not yet been reviewed by an advocate."
 
 
 def add_months(d: date, n: int) -> date:
@@ -141,7 +151,7 @@ def compute(rule_key: str, trigger: date, excluded_days: int = 0, closed: Closed
     for s in rule.steps:
         d = _apply(d, s)
         lines.append(f"+ {s.label}: {d.isoformat()}")
-    warnings: list[str] = []
+    warnings: list[str] = [rule.caution] if rule.caution else []
     if excluded_days:
         if rule.limitation_act:
             d = d + timedelta(days=excluded_days)

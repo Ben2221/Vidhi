@@ -17,12 +17,16 @@ from sqlalchemy.orm import Session
 from ..deps import Ctx
 from ..models import Document, DocumentPage, Draft, Matter, MatterEvent
 from ..retrieval import Passage
+from ..versions import exclusion_notice, superseded
+from .dates import sentence_around
 from .provider import LLMResult, ProviderUnavailable, get_provider
 from .validation import validate_statements
 from .workflows import (
     DISCLAIMER,
     SYSTEM_RULES,
     _annotate,
+    _join,
+    _kinds,
     _matter_line,
     _record,
     _safe,
@@ -93,7 +97,7 @@ def list_of_dates(db: Session, ctx: Ctx, matter: Matter, include_unreviewed: boo
 
 # --- Case review -----------------------------------------------------------------------
 
-CASE_REVIEW_PROMPT_VERSION = "case_review/1"
+CASE_REVIEW_PROMPT_VERSION = "case_review/2"
 # Roughly 100k tokens of case file per review. Larger files are reviewed in part, and the
 # omitted documents are named in the result rather than silently dropped.
 CASE_REVIEW_MAX_CHARS = 400_000
@@ -132,13 +136,14 @@ _REFERENCE = re.compile(
 )
 
 
-def _case_file(db: Session, ctx: Ctx, matter: Matter) -> tuple[list[Passage], list[str]]:
+def _case_file(db: Session, ctx: Ctx, matter: Matter) -> tuple[list[Passage], list[str], dict[str, Document]]:
+    older = superseded(db, ctx.tenant_id, matter.id)
     docs = db.scalars(select(Document).where(Document.matter_id == matter.id, Document.tenant_id == ctx.tenant_id,
                                              Document.status == "ready").order_by(Document.created_at)).all()
     passages: list[Passage] = []
     omitted: list[str] = []
     used = 0
-    for doc in docs:
+    for doc in (d for d in docs if d.id not in older):
         pages = db.scalars(select(DocumentPage).where(DocumentPage.document_id == doc.id)
                            .order_by(DocumentPage.page_number)).all()
         size = sum(len(p.text) for p in pages)
@@ -149,10 +154,10 @@ def _case_file(db: Session, ctx: Ctx, matter: Matter) -> tuple[list[Passage], li
         passages += [
             Passage(source_id=f"D:{doc.id}:{p.page_number}:0", text=p.text,
                     meta={"kind": "document", "document_id": doc.id, "filename": doc.filename,
-                          "page_number": p.page_number, "low_confidence": p.low_confidence})
+                          "page_number": p.page_number, "low_confidence": p.low_confidence, "version": doc.version})
             for p in pages if p.text.strip()
         ]
-    return passages, omitted
+    return passages, omitted, older
 
 
 def _deterministic_review(db: Session, ctx: Ctx, matter: Matter, by_label: dict[str, Passage]) -> dict[str, Any]:
@@ -174,19 +179,20 @@ def _deterministic_review(db: Session, ctx: Ctx, matter: Matter, by_label: dict[
                 continue
             seen.add(ref.lower())
             references.append({"text": f"Referenced: {ref} - check that it is on file.", "kind": "source_excerpt",
-                               "citations": [{"source_id": lbl, "quote": m.group(1)}]})
+                               "citations": [{"source_id": lbl, "quote": sentence_around(p.text, m.start(), m.end())}]})
     return {"overview": [], "contradictions": contradictions, "missing_evidence": references[:40],
             "opposing_arguments": [], "questions_for_client": []}
 
 
 def case_review(db: Session, ctx: Ctx, matter: Matter, focus: str | None = None) -> dict[str, Any]:
-    passages, omitted = _case_file(db, ctx, matter)
+    passages, omitted, older = _case_file(db, ctx, matter)
     sources_xml, texts, by_label = build_pack(passages)
     result: LLMResult | None = None
     notice = None
     if omitted:
         notice = (f"The case file is larger than one review can cover; these documents were not reviewed: "
                   f"{', '.join(omitted)}. Run a focused review or split the matter.")
+    notice = _join(notice, exclusion_notice(older))
 
     if not passages:
         out = {"overview": [], "contradictions": [], "missing_evidence": [], "opposing_arguments": [],
@@ -202,15 +208,15 @@ def case_review(db: Session, ctx: Ctx, matter: Matter, focus: str | None = None)
             out = _deterministic_review(db, ctx, matter, by_label)
             msg = (f"{exc}. Showing deterministic checks only: chronology date conflicts and documents the file refers to. "
                    "Generated analysis (overview, opposing arguments, questions) was not produced.")
-            notice = f"{notice} {msg}" if notice else msg
+            notice = _join(notice, msg)
         out["status"] = "reviewed" if result else "partial"
 
     statements = [s for key, _ in SECTIONS for s in out.get(key, [])]
-    validation = validate_statements(statements, texts)
+    validation = validate_statements(statements, texts, _kinds(by_label))
     _annotate(statements, by_label)
     ex = _record(db, ctx, matter_id=matter.id, workflow="case_review", prompt_version=CASE_REVIEW_PROMPT_VERSION,
                  query=focus, source_ids=[p.source_id for p in passages], output=out,
-                 validation={**validation, "omitted_documents": omitted}, result=result)
+                 validation={**validation, "omitted_documents": omitted, "older_versions_excluded": len(older)}, result=result)
 
     # Keep only cited pages with the draft, not a copy of the whole case file.
     cited = {c.get("source_id") for s in statements for c in s.get("citations", [])}

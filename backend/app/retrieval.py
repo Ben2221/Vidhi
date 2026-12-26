@@ -12,12 +12,15 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from .models import AuthorityPassage, Document, DocumentPage, LegalAuthority
+from .scripts_text import INDIAN, SENTENCE_END, ascii_digits, canonical
+from .versions import superseded
 
-_TOKEN = re.compile(r"[a-z0-9\u0900-\u097f]+(?:[./][a-z0-9]+)*")
+_TOKEN = re.compile(rf"[a-z0-9{INDIAN}]+(?:[./][a-z0-9]+)*")
+_SENTENCE = re.compile(rf"(?<=[{re.escape(SENTENCE_END)}])\s+")
 STOPWORDS = set(
     "a an the of and or to in on at for by with from as is are was were be been being that this these those it its "
     "which who whom what when where why how did does do has have had not no any all such shall may can will would "
@@ -52,7 +55,7 @@ def stem(t: str) -> str:
 
 def tokenize(text: str, query: bool = False) -> list[str]:
     drop = STOPWORDS | QUESTION_WORDS if query else STOPWORDS
-    return [stem(t) for t in _TOKEN.findall(text.lower()) if t not in drop and len(t) > 1]
+    return [stem(t) for t in _TOKEN.findall(ascii_digits(canonical(text)).lower()) if t not in drop and len(t) > 1]
 
 
 @dataclass
@@ -70,7 +73,7 @@ def split_page(text: str) -> list[str]:
     buf = ""
     for p in paras:
         if len(p) > PASSAGE_CHARS:
-            sentences = re.split(r"(?<=[.;:])\s+", p)
+            sentences = _SENTENCE.split(p)
         else:
             sentences = [p]
         for s in sentences:
@@ -94,7 +97,7 @@ def _bm25(query: str, passages: list[Passage], k: int, k1: float = 1.5, b: float
     for d in docs:
         df.update(set(d))
     q_counts = Counter(q_terms)
-    phrase = query.strip().lower()
+    phrase = canonical(query).strip().lower()
     # idf over the candidate set; a term absent everywhere gets the maximum weight.
     idf = {t: math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5)) for t in q_counts}
     idf_total = sum(idf.values()) or 1.0
@@ -107,7 +110,7 @@ def _bm25(query: str, passages: list[Passage], k: int, k1: float = 1.5, b: float
             if term not in tf:
                 continue
             s += qc * idf[term] * (tf[term] * (k1 + 1)) / (tf[term] + k1 * (1 - b + b * len(d) / avgdl))
-        if len(phrase) > 6 and phrase in p.text.lower():
+        if len(phrase) > 6 and phrase in canonical(p.text).lower():
             s *= 1.5  # exact phrase / citation match boost
         if s > 0:
             p.score = round(s, 4)
@@ -116,9 +119,12 @@ def _bm25(query: str, passages: list[Passage], k: int, k1: float = 1.5, b: float
     return scored[:k]
 
 
-def matter_passages(db: Session, tenant_id: str, matter_id: str, document_ids: list[str] | None = None) -> list[Passage]:
+def matter_passages(db: Session, tenant_id: str, matter_id: str, document_ids: list[str] | None = None,
+                    include_older_versions: bool = False) -> list[Passage]:
+    """Passages of a matter's processed documents. Replaced versions are left out unless asked for by id."""
+    old = superseded(db, tenant_id, matter_id)
     stmt = (
-        select(DocumentPage, Document.filename)
+        select(DocumentPage, Document.filename, Document.version)
         .join(Document, Document.id == DocumentPage.document_id)
         .where(
             DocumentPage.tenant_id == tenant_id,
@@ -129,8 +135,10 @@ def matter_passages(db: Session, tenant_id: str, matter_id: str, document_ids: l
     )
     if document_ids:
         stmt = stmt.where(DocumentPage.document_id.in_(document_ids))
+    elif old and not include_older_versions:
+        stmt = stmt.where(DocumentPage.document_id.not_in(list(old)))
     out: list[Passage] = []
-    for page, filename in db.execute(stmt).all():
+    for page, filename, version in db.execute(stmt).all():
         for i, chunk in enumerate(split_page(page.text)):
             out.append(
                 Passage(
@@ -142,6 +150,8 @@ def matter_passages(db: Session, tenant_id: str, matter_id: str, document_ids: l
                         "filename": filename,
                         "page_number": page.page_number,
                         "low_confidence": page.low_confidence,
+                        "version": version,
+                        "superseded": page.document_id in old,
                     },
                 )
             )
@@ -149,9 +159,33 @@ def matter_passages(db: Session, tenant_id: str, matter_id: str, document_ids: l
 
 
 def search_matter(
-    db: Session, tenant_id: str, matter_id: str, query: str, k: int = 8, document_ids: list[str] | None = None
+    db: Session, tenant_id: str, matter_id: str, query: str, k: int = 8, document_ids: list[str] | None = None,
+    include_older_versions: bool = False,
 ) -> list[Passage]:
-    return _bm25(query, matter_passages(db, tenant_id, matter_id, document_ids), k)
+    return _bm25(query, matter_passages(db, tenant_id, matter_id, document_ids, include_older_versions), k)
+
+
+def _not_in_force(db: Session, as_of: str) -> set[str]:
+    """Acts, rules and notifications that a later version had replaced by `as_of`, or that had not started.
+
+    Dates that are not recorded never hide a version: the caller sees both and the missing date.
+    """
+    rows = db.execute(select(LegalAuthority.id, LegalAuthority.supersedes_id, LegalAuthority.effective_date)
+                      .where(LegalAuthority.authority_type != "judgment")).all()
+    previous = {r.id: r.supersedes_id for r in rows}
+    out: set[str] = set()
+    for r in rows:
+        if not r.effective_date:
+            continue
+        if r.effective_date > as_of:
+            out.add(r.id)
+            continue
+        older, seen = previous.get(r.id), {r.id}
+        while older and older not in seen:
+            out.add(older)
+            seen.add(older)
+            older = previous.get(older)
+    return out
 
 
 def search_authorities(
@@ -163,18 +197,29 @@ def search_authorities(
     date_from: str | None = None,
     date_to: str | None = None,
     current_only: bool = True,
+    as_of: str | None = None,
 ) -> list[Passage]:
+    """`as_of` (ISO date) returns the version of each Act, rule or notification in force on that day.
+
+    The date range applies to the decision date of judgments and the effective date of everything else.
+    """
+    is_judgment = LegalAuthority.authority_type == "judgment"
+    relevant_date = case((is_judgment, LegalAuthority.decision_date), else_=LegalAuthority.effective_date)
     stmt = select(AuthorityPassage, LegalAuthority).join(LegalAuthority, LegalAuthority.id == AuthorityPassage.authority_id)
-    if current_only:
+    if as_of:
+        stmt = stmt.where(LegalAuthority.is_current.is_(True) | ~is_judgment)
+        if hidden := _not_in_force(db, as_of):
+            stmt = stmt.where(LegalAuthority.id.not_in(hidden))
+    elif current_only:
         stmt = stmt.where(LegalAuthority.is_current.is_(True))
     if authority_type:
         stmt = stmt.where(LegalAuthority.authority_type == authority_type)
     if court:
         stmt = stmt.where(LegalAuthority.court_or_issuer.ilike(f"%{court}%"))
     if date_from:
-        stmt = stmt.where(LegalAuthority.decision_date >= date_from)
+        stmt = stmt.where(relevant_date >= date_from)
     if date_to:
-        stmt = stmt.where(LegalAuthority.decision_date <= date_to)
+        stmt = stmt.where(relevant_date <= date_to)
     passages = [
         Passage(
             source_id=f"A:{ap.id}",
@@ -190,6 +235,7 @@ def search_authorities(
                 "effective_date": la.effective_date,
                 "source_url": la.source_url,
                 "version": la.version,
+                "superseded": not la.is_current,
                 "locator": ap.locator,
                 "page_number": ap.page_number,
             },
