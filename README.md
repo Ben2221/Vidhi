@@ -48,6 +48,7 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Saved conversations about a matter, private to the person who asked, with follow-up questions | Done |
 | Evidence: facts stated by each side with their source, links to documents that support or contradict them, a matrix that shows gaps, and comparison of statements; each item reviewed on its own | Done |
 | Document drafting: nine built-in templates and firm templates, filled from approved facts and chosen authorities; versions with comparison; checks before approval; Word, clean copy, print to PDF | Done (built-in templates need an advocate's review) |
+| Clients and enquiries: intake form, review of what the client said, conflict check by name, intake report, conversion to a matter; parties, notes, activity, responsible person and assigned tasks | Done |
 | Vector retrieval, SSO, client portal, court-status feeds | Not built yet (later roadmap phases) |
 
 ## Architecture
@@ -69,6 +70,8 @@ backend/   FastAPI modular monolith
     citations.py        recognises and resolves case citations; how judgments treat each other
     ai/provider.py      model-provider abstraction (Anthropic Claude, or offline)
     ai/workflows.py     matter Q&A, chronology, research note: fixed, auditable workflows
+    conflicts.py        names shared with existing clients and parties
+    ai/intake.py        what a new client said: people, dates, facts, questions, gaps
     templates.py        built-in templates and the fields a template can use
     drafts.py           versions, checks before approval, clean copy
     ai/documents.py     documents written from templates

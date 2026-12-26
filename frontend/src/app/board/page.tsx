@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useMe } from "@/components/Shell";
 import { api, ApiError, download, type Board, type BoardItem } from "@/lib/api";
 
 const SECTIONS: { key: keyof Pick<Board, "due_today" | "awaiting_outcome" | "overdue" | "upcoming" | "to_review">; title: string; hint: string; tone: string }[] = [
@@ -21,12 +22,15 @@ export default function BoardPage() {
   const [days, setDays] = useState(14);
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mine, setMine] = useState(false);
+  const me = useMe()?.id;
 
   useEffect(() => {
     api<Board>(`/board?days=${days}`).then(setBoard).catch((e) => setError(e instanceof ApiError ? e.message : String(e)));
   }, [days]);
 
-  const empty = board && SECTIONS.every((s) => board[s.key].length === 0);
+  const rows = (key: (typeof SECTIONS)[number]["key"]) => (board?.[key] ?? []).filter((it) => !mine || it.owner_id === me);
+  const empty = board && SECTIONS.every((s) => rows(s.key).length === 0);
 
   return (
     <div className="stack">
@@ -35,6 +39,10 @@ export default function BoardPage() {
           <h1>Today</h1>
           <div className="muted">{board ? fmt(board.today) : ""} · every matter you can open</div>
         </div>
+        <label className="row" style={{ margin: 0, gap: 6 }}>
+          <input type="checkbox" style={{ width: "auto" }} checked={mine} onChange={(e) => setMine(e.target.checked)} />
+          Assigned to me
+        </label>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} style={{ width: 160 }}>
           <option value={7}>Next 7 days</option>
           <option value={14}>Next 14 days</option>
@@ -52,17 +60,17 @@ export default function BoardPage() {
       {!board && !error && <div className="muted">Loading…</div>}
       {empty && <div className="panel muted">Nothing due in this period. Add hearings and deadlines from a matter&apos;s Diary tab.</div>}
       {board &&
-        SECTIONS.filter((s) => board[s.key].length > 0).map((s) => (
+        SECTIONS.filter((s) => rows(s.key).length > 0).map((s) => (
           <div key={s.key} className="panel" style={{ padding: 0 }}>
             <div style={{ padding: "12px 16px 0" }}>
               <h3 style={{ margin: 0 }}>
-                {s.title} {s.tone && <span className={`badge ${s.tone}`}>{board[s.key].length}</span>}
+                {s.title} {s.tone && <span className={`badge ${s.tone}`}>{rows(s.key).length}</span>}
               </h3>
               {s.hint && <div className="small muted">{s.hint}</div>}
             </div>
             <table>
               <tbody>
-                {board[s.key].map((it: BoardItem) => (
+                {rows(s.key).map((it: BoardItem) => (
                   <tr key={it.id}>
                     <td style={{ width: 150 }}>
                       {fmt(it.due_date)}
@@ -73,6 +81,7 @@ export default function BoardPage() {
                     </td>
                     <td>
                       {it.title}
+                      {it.owner_name && <div className="small muted">Assigned to {it.owner_name}</div>}
                       {it.source_quote && <div className="quote">{it.source_quote}</div>}
                     </td>
                     <td>

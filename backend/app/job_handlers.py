@@ -12,11 +12,12 @@ from . import audit
 from .ai import evidence, judgments
 from .ai.documents import write_document
 from .ai.drafting import case_review
+from .ai.intake import extract as extract_intake
 from .ai.provider import ProviderUnavailable
 from .ai.workflows import answer_question, generate_chronology, research_note
 from .deps import Ctx, load_matter
 from .ingestion.authorities import ingest_authority
-from .models import Conversation, Document, DraftTemplate, Job, LegalAuthority
+from .models import Conversation, Document, DraftTemplate, Intake, Job, LegalAuthority
 from .templates import BUILT_IN, Template
 
 RESEARCH_FILTERS = ("authority_type", "court", "date_from", "date_to", "as_of")
@@ -140,6 +141,23 @@ def statement_comparison(db: Session, ctx: Ctx, matter_id: str, params: dict[str
     return r
 
 
+def intake(db: Session, ctx: Ctx, matter_id: str | None, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    row = load_intake(db, ctx, params["intake_id"], write=True)
+    r = extract_intake(db, ctx, row)
+    _audit(db, ctx, "ai.intake", "intake", row.id, items_added=r["items_added"], mode=r["mode"])
+    return r
+
+
+def load_intake(db: Session, ctx: Ctx, intake_id: str, write: bool = False) -> Intake:
+    """An enquiry is open to the person who took it, the person it was given to, and the firm's owners and admins."""
+    row = db.scalar(select(Intake).where(Intake.id == intake_id, Intake.tenant_id == ctx.tenant_id))
+    if row is None or not (ctx.is_tenant_admin or ctx.user_id in (row.created_by, row.assigned_to)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Enquiry not found")
+    if write and row.status in ("converted", "declined"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This enquiry is closed")
+    return row
+
+
 def _ai(fn):
     return lambda db, ctx, job, progress: fn(db, ctx, job.matter_id, job.params, progress)
 
@@ -157,6 +175,7 @@ HANDLERS = {
     "facts": _ai(facts),
     "evidence_map": _ai(evidence_map),
     "statement_comparison": _ai(statement_comparison),
+    "intake": _ai(intake),
     "judgment_summary": _ai(judgment_summary),
     "case_comparison": _ai(compare_judgments),
     "ingest_authority": _authority,

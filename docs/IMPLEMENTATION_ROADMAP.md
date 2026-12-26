@@ -104,11 +104,11 @@ Findings are worded as possible inconsistencies. Vidhi never concludes fraud, pe
 
 ## Phase 5: Client intake
 
-1. Client records linked to matters; parties moved from JSON to a table, with existing data migrated.
-2. Intake form completed by chamber staff. A client-facing form comes later, after a security review.
-3. Extraction of dates, people, events, possible issues and missing information, all for review.
-4. Conflict-of-interest check against existing clients and parties.
-5. Conversion of an approved intake into a matter without retyping.
+1. Done: client records linked to matters; parties moved from JSON to a table, with existing data migrated. Matters also have a responsible person, notes, an activity list and assigned tasks.
+2. Done: intake form completed by chamber staff ("Enquiries"). A client-facing form comes later, after a security review.
+3. Done: extraction of dates, people, events, possible issues and missing information, all for review. Without a model only dates and gaps in the form are found.
+4. Done: conflict check against existing clients and parties, run again at approval. It compares spellings only, and hides which matter matched from people who cannot open it. A possible conflict needs a written note before approval.
+5. Done: conversion of an approved intake into a matter without retyping. Files are uploaded to the matter afterwards.
 
 **Exit criteria:** an approved intake produces a complete matter; nothing in the report reads as legal advice.
 

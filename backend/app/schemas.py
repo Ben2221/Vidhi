@@ -123,9 +123,30 @@ class RolePatch(BaseModel):
 
 
 # --- matters ---
-class Party(BaseModel):
+class PartyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    role: str = Field(default="", max_length=120)
+    client_id: str | None = None
+
+
+class PartyOut(ORM):
+    id: str
     name: str
-    role: str = ""
+    role: str
+    client_id: str | None
+
+
+class NoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class NoteOut(ORM):
+    id: str
+    author_id: str
+    author_name: str | None
+    text: str
+    created_at: datetime
+    updated_at: datetime
 
 
 class MatterIn(BaseModel):
@@ -135,7 +156,7 @@ class MatterIn(BaseModel):
     case_number: str | None = None
     practice_area: str | None = None
     description: str | None = None
-    parties: list[Party] = []
+    parties: list[PartyIn] = Field(default=[], max_length=200)
     tags: list[str] = []
 
 
@@ -147,7 +168,8 @@ class MatterPatch(BaseModel):
     practice_area: str | None = None
     description: str | None = None
     status: Literal["active", "closed", "archived"] | None = None
-    parties: list[Party] | None = None
+    parties: list[PartyIn] | None = Field(default=None, max_length=200)
+    lead_id: str | None = None
     tags: list[str] | None = None
 
 
@@ -160,7 +182,8 @@ class MatterOut(ORM):
     practice_area: str | None
     description: str | None
     status: str
-    parties: list[Any]
+    parties: list[PartyOut]
+    lead_id: str | None = None
     tags: list[Any]
     created_at: datetime
     updated_at: datetime
@@ -305,6 +328,78 @@ class EventOut(ORM):
     created_at: datetime
 
 
+# --- clients and intake ---
+class ClientIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    kind: Literal["person", "organisation"] = "person"
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=40)
+    address: str | None = Field(default=None, max_length=1000)
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+class ClientOut(ORM):
+    id: str
+    name: str
+    kind: str
+    email: str | None
+    phone: str | None
+    address: str | None
+    notes: str | None
+    created_at: datetime
+
+
+class IntakeForm(BaseModel):
+    client_name: str = Field(min_length=1, max_length=300)
+    client_kind: Literal["person", "organisation"] = "person"
+    client_role: str = Field(default="", max_length=120)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=40)
+    address: str | None = Field(default=None, max_length=1000)
+    other_parties: list[PartyIn] = Field(default=[], max_length=50)
+    title: str | None = Field(default=None, max_length=300)
+    court: str | None = Field(default=None, max_length=200)
+    practice_area: str | None = Field(default=None, max_length=120)
+    description: str = Field(default="", max_length=60_000)  # what the person said, in their words
+    documents_mentioned: str = Field(default="", max_length=5000)
+    client_wants: str = Field(default="", max_length=5000)
+
+
+class IntakeIn(BaseModel):
+    form: IntakeForm
+    client_id: str | None = None
+    assigned_to: str | None = None
+
+
+class IntakeItemPatch(BaseModel):
+    text: str | None = Field(default=None, min_length=2, max_length=2000)
+    status: Literal["suggested", "approved", "rejected"] | None = None
+
+
+class IntakeItemIn(BaseModel):
+    kind: Literal["person", "event", "fact", "issue", "missing"]
+    text: str = Field(min_length=2, max_length=2000)
+
+
+class IntakeApprove(BaseModel):
+    conflict_note: str | None = Field(default=None, max_length=2000)
+
+
+class IntakeOut(ORM):
+    id: str
+    status: str
+    client_id: str | None
+    matter_id: str | None
+    assigned_to: str | None
+    form: dict[str, Any]
+    summary: str | None
+    items: list[Any]
+    conflict: dict[str, Any]
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
 # --- evidence ---
 FactKind = Literal["allegation", "admission", "denial", "fact"]
 Side = Literal["claimant", "defendant", "other", "unknown"]
@@ -437,6 +532,7 @@ class TaskOut(ORM):
     due_date: str | None
     status: str
     owner_id: str | None
+    owner_name: str | None = None
     notes: str | None
     origin: str
     review_status: str

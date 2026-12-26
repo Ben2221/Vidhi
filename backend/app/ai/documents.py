@@ -100,8 +100,7 @@ def _authorities(db: Session, authorities: list[LegalAuthority], query: str) -> 
 def _known(db: Session, ctx: Ctx, matter: Matter) -> dict[str, str]:
     names: dict[str, list[str]] = {"claimant": [], "defendant": [], "other": []}
     for p in matter.parties:
-        if p.get("name"):
-            names[side_of(p.get("role"))].append(p["name"])
+        names[side_of(p.role)].append(p.name)
     user, firm = db.get(User, ctx.user_id), db.get(Tenant, ctx.tenant_id)
     return {"court": matter.court or "", "case_number": matter.case_number or "", "matter": matter.title, "claimants": ", ".join(names["claimant"]),
             "defendants": ", ".join(names["defendant"]), "advocate": user.name if user else "", "firm": firm.name if firm else "",

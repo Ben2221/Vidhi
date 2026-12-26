@@ -140,7 +140,15 @@ def load_matter(db: Session, ctx: Ctx, matter_id: str, write: bool = False) -> M
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Matter not found")
     if write and perm not in WRITE_PERMS:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Read-only access to this matter")
+    db.info["matter_id"] = matter.id  # audit events of this request belong to the matter
     return matter
+
+
+def can_open(db: Session, tenant_id: str, user_id: str, matter: Matter) -> bool:
+    """Whether a colleague can open the matter, for assigning work to them."""
+    m = db.scalar(select(Membership).join(User, User.id == Membership.user_id).where(
+        Membership.user_id == user_id, Membership.tenant_id == tenant_id, Membership.status == "active", User.is_active))
+    return m is not None and matter_permission(db, Ctx(user=m.user, tenant_id=tenant_id, role=m.role), matter) is not None
 
 
 def accessible_matter_ids(db: Session, ctx: Ctx) -> list[str] | None:

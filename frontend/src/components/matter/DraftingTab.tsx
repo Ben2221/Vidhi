@@ -45,6 +45,7 @@ const KIND_LABEL: Record<string, string> = {
   submissions: "Written submissions",
   memo: "Memorandum",
   brief: "Case brief",
+  intake_report: "Intake report",
 };
 
 export default function DraftingTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {

@@ -50,6 +50,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <nav>
           <Link href="/board">Today</Link>
           <Link href="/matters">Matters</Link>
+          <Link href="/intake">Enquiries</Link>
+          <Link href="/clients">Clients</Link>
           <Link href="/research">Legal research</Link>
           <Link href="/drafts">Drafts</Link>
           {(me.role === "owner" || me.role === "admin" || me.is_platform_admin) && <Link href="/admin">Administration</Link>}

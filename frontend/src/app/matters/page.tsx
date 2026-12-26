@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Matter } from "@/lib/api";
+import { api, parseParties, type Matter } from "@/lib/api";
 
 const EMPTY = { title: "", court: "", case_number: "", practice_area: "", jurisdiction: "", description: "", parties: "" };
 
@@ -30,14 +30,7 @@ export default function MattersPage() {
     e.preventDefault();
     setError(null);
     try {
-      const parties = form.parties
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .map((l) => {
-          const [name, role = ""] = l.split(" - ");
-          return { name: name.trim(), role: role.trim() };
-        });
+      const parties = parseParties(form.parties);
       const body = Object.fromEntries(Object.entries({ ...form, parties: undefined }).filter(([, v]) => v));
       await api("/matters", { method: "POST", json: { ...body, parties } });
       setForm(EMPTY);
@@ -102,7 +95,7 @@ export default function MattersPage() {
       {error && <div className="error">{error}</div>}
 
       <div className="row">
-        <input className="grow" placeholder="Search title, case number, court…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 420 }} />
+        <input className="grow" placeholder="Search title, party, case number, court…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 420 }} />
         <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 160 }}>
           <option value="active">Active</option>
           <option value="closed">Closed</option>

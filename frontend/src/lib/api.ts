@@ -128,6 +128,8 @@ export type Me = {
   email_available: boolean;
 };
 
+export type Party = { id?: string; name: string; role: string; client_id: string | null };
+
 export type Matter = {
   id: string;
   title: string;
@@ -137,7 +139,8 @@ export type Matter = {
   practice_area: string | null;
   description: string | null;
   status: string;
-  parties: { name: string; role: string }[];
+  parties: Party[];
+  lead_id: string | null;
   tags: string[];
   created_at: string;
   updated_at: string;
@@ -289,6 +292,8 @@ export type Task = {
   document_name: string | null;
   page_number: number | null;
   source_quote: string | null;
+  owner_id: string | null;
+  owner_name: string | null;
   basis: string | null;
   outcome: string | null;
   completed_at: string | null;
@@ -398,3 +403,63 @@ export type Finding = {
 export type Template = { id: string | null; kind: string; name: string; body: string; asks: string[]; built_in: boolean };
 export type DraftIssue = { kind: string; text: string; where: string };
 export type DraftVersion = { number: number; title: string; status: string; until: string | null; replaced_by: string | null };
+
+export type Client = { id: string; name: string; kind: string; email: string | null; phone: string | null; address: string | null; notes: string | null };
+export type Note = { id: string; author_id: string; author_name: string | null; text: string; created_at: string };
+export type Access = { user_id: string; email: string; name: string; permission: string; expires_at: string | null };
+
+export type IntakeForm = {
+  client_name: string;
+  client_kind: string;
+  client_role: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  other_parties: Party[];
+  title: string | null;
+  court: string | null;
+  practice_area: string | null;
+  description: string;
+  documents_mentioned: string;
+  client_wants: string;
+};
+export type IntakeItem = {
+  id: string;
+  kind: "person" | "event" | "fact" | "issue" | "missing";
+  text: string;
+  quote: string | null;
+  date_text: string | null;
+  event_date: string | null;
+  origin: string;
+  status: string;
+  checks: string[];
+};
+export type Intake = {
+  id: string;
+  status: "open" | "approved" | "declined" | "converted";
+  client_id: string | null;
+  matter_id: string | null;
+  assigned_to: string | null;
+  form: IntakeForm;
+  summary: string | null;
+  items: IntakeItem[];
+  report: string;
+  created_at: string;
+  updated_at: string;
+};
+export type ConflictMatch = { name: string; match: string; adverse: boolean; relation: string; found: string | null; matter_id: string | null; matter_title: string | null };
+
+/** "Name - role", one to a line. Links to clients are kept for names that did not change. */
+export function parseParties(text: string, before: Party[] = []): Party[] {
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const at = l.lastIndexOf(" - ");
+      const name = (at < 0 ? l : l.slice(0, at)).trim();
+      return { name, role: at < 0 ? "" : l.slice(at + 3).trim(), client_id: before.find((p) => p.name === name)?.client_id ?? null };
+    });
+}
+export const writeParties = (parties: Party[]) => parties.map((p) => (p.role ? `${p.name} - ${p.role}` : p.name)).join("\n");
+export const todayInIndia = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });

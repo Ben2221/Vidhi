@@ -55,7 +55,7 @@ def list_of_dates(db: Session, ctx: Ctx, matter: Matter, include_unreviewed: boo
     chosen.sort(key=lambda e: (e.event_date is None, e.event_date or "", e.page_number or 0))
     files = dict(db.execute(select(Document.id, Document.filename).where(Document.matter_id == matter.id)).all())
 
-    parties = "; ".join(f"{p.get('name')} ({p.get('role')})" if p.get("role") else p.get("name", "") for p in matter.parties)
+    parties = "; ".join(f"{p.name} ({p.role})" if p.role else p.name for p in matter.parties)
     lines = [
         f"> **DRAFT** - prepared from the matter chronology. {DISCLAIMER}",
         "",

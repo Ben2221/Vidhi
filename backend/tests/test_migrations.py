@@ -34,7 +34,8 @@ def test_downgrade_and_upgrade_keep_rows(owner_database, register):
     from app.db import alembic_config, get_engine, init_db
 
     api = register()
-    assert api.post("/api/matters", json={"title": "Acme v. Zenith"}).status_code == 201
+    parties = [{"name": "Acme", "role": "Plaintiff"}, {"name": "Zenith", "role": ""}]
+    assert api.post("/api/matters", json={"title": "Acme v. Zenith", "parties": parties}).status_code == 201
     engine = get_engine()
     if engine.dialect.name == "sqlite":
         with engine.connect() as c:
@@ -47,6 +48,8 @@ def test_downgrade_and_upgrade_keep_rows(owner_database, register):
     with engine.connect() as c:
         for table in ("users", "memberships", "matters", "matter_access"):
             assert c.execute(text(f"select count(*) from {table}")).scalar() == 1
+        rows = c.execute(text("select name, role from parties order by seq")).all()
+        assert [{"name": n, "role": r} for n, r in rows] == parties
 
 
 def test_alembic_command_line_commits(tmp_path, monkeypatch):

@@ -134,9 +134,70 @@ class Matter(TimestampMixin, Base):
     practice_area: Mapped[str | None] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | closed | archived
     description: Mapped[str | None] = mapped_column(Text)
-    parties: Mapped[list[Any]] = mapped_column(default=list)  # [{name, role}]
     tags: Mapped[list[Any]] = mapped_column(default=list)
+    lead_id: Mapped[str | None] = mapped_column(String(32))  # the person responsible for the matter
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    parties: Mapped[list[Party]] = relationship(order_by="Party.seq", cascade="all, delete-orphan", lazy="selectin", passive_deletes=True)
+
+
+class Client(TimestampMixin, Base):
+    """Someone the firm acts for, or has been asked to act for."""
+
+    __tablename__ = "clients"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(12), default="person")  # person | organisation
+    email: Mapped[str | None] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    address: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Party(TimestampMixin, Base):
+    """A party to a matter. With a client_id, it is the side the firm acts for."""
+
+    __tablename__ = "parties"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id", ondelete="SET NULL"), index=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text, default="")
+
+
+class MatterNote(TimestampMixin, Base):
+    __tablename__ = "matter_notes"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    text: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    author_name: Mapped[str | None] = column_property(select(User.name).where(User.id == author_id).correlate_except(User).scalar_subquery())
+
+
+class Intake(TimestampMixin, Base):
+    """An enquiry before it becomes a matter: what the person said, and what was drawn from it for review."""
+
+    __tablename__ = "intakes"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="open")  # open | approved | declined | converted
+    client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id", ondelete="SET NULL"))  # when the person is already a client
+    matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="SET NULL"))
+    assigned_to: Mapped[str | None] = mapped_column(String(32))
+    form: Mapped[dict[str, Any]] = mapped_column(default=dict)  # see IntakeForm in schemas.py
+    summary: Mapped[str | None] = mapped_column(Text)
+    items: Mapped[list[Any]] = mapped_column(default=list)  # people, events, facts, issues and gaps, each with its own review
+    conflict: Mapped[dict[str, Any]] = mapped_column(default=dict)  # the check made at approval, and the advocate's note
+    ai_execution_id: Mapped[str | None] = mapped_column(String(32))
+    reviewed_by: Mapped[str | None] = mapped_column(String(32))
+    created_by: Mapped[str] = mapped_column(String(32))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
@@ -262,6 +323,7 @@ class Task(TimestampMixin, Base):
     basis: Mapped[str | None] = mapped_column(Text)  # how a computed deadline was worked out
     outcome: Mapped[str | None] = mapped_column(Text)  # what happened at a hearing
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    owner_name: Mapped[str | None] = column_property(select(User.name).where(User.id == owner_id).correlate_except(User).scalar_subquery())
     document_name: Mapped[str | None] = column_property(
         select(Document.filename).where(Document.id == document_id).correlate_except(Document).scalar_subquery())
 
@@ -601,5 +663,6 @@ class AuditEvent(Base):
     resource_id: Mapped[str | None] = mapped_column(String(64))
     outcome: Mapped[str] = mapped_column(String(12), default="success")
     correlation_id: Mapped[str | None] = mapped_column(String(64))
+    matter_id: Mapped[str | None] = mapped_column(String(32), index=True)
     detail: Mapped[dict[str, Any]] = mapped_column(default=dict)  # never put document content here
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

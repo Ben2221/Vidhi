@@ -239,3 +239,46 @@ test("drafting: write, edit, compare versions, approve with open points, print a
   await page.getByRole("button", { name: "Save template" }).click();
   await expect(page.getByRole("row", { name: /^Our affidavit/ })).toBeVisible();
 });
+
+test("enquiry: read the statement, review, check conflicts, create the matter", async ({ page }) => {
+  await register(page);
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("link", { name: "Clients" }).click();
+  await page.getByRole("button", { name: "New client" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Sutlej Knits Pvt. Ltd.");
+  await page.getByRole("button", { name: "Save client" }).click();
+  await expect(page.getByRole("button", { name: "Sutlej Knits Pvt. Ltd." })).toBeVisible();
+
+  await page.getByRole("link", { name: "Enquiries" }).click();
+  await page.getByRole("button", { name: "New enquiry" }).click();
+  await page.getByLabel("Client's name").fill("Himgiri Yarns");
+  await page.getByLabel(/^Other parties/).fill("Sutlej Knits - Defendant");
+  await page.getByLabel("What the client said, in their words").fill("The yarn was delivered on 16 August 2022. They have not paid.");
+  await page.getByRole("button", { name: "Save enquiry" }).click();
+  await page.getByRole("button", { name: "Read the statement" }).click();
+  const event = page.getByTestId("item").filter({ hasText: "16 August 2022" });
+  await expect(event).toBeVisible({ timeout: 30_000 });
+  await event.getByRole("button", { name: "Approve" }).click();
+  await expect(event.getByText("approved")).toBeVisible();
+
+  await page.getByRole("button", { name: "Check names" }).click();
+  await expect(page.getByText("possible conflict", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Approve enquiry" }).click();
+  await expect(page.locator(".error")).toContainText("may act, or may have acted, for the other side");
+  await page.getByLabel("Conflict note").fill("Different company; confirmed with the client.");
+  await page.getByRole("button", { name: "Approve enquiry" }).click();
+  await page.getByRole("button", { name: "Create matter" }).click();
+  await expect(page.getByRole("heading", { name: "Himgiri Yarns v. Sutlej Knits" })).toBeVisible();
+
+  await tab(page, "Chronology");
+  await expect(page.getByText("2022-08-16").first()).toBeVisible();
+  await tab(page, "Overview & sharing");
+  await expect(page.getByLabel("Client record of Himgiri Yarns")).toHaveValue(/.+/);
+  await page.getByLabel("New note").fill("Ask for the goods receipt.");
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByText("Ask for the goods receipt.")).toBeVisible();
+  await page.getByText("Activity in this matter").click();
+  await expect(page.getByText("note - create")).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved")).toBeVisible();
+});

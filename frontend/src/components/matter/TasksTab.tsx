@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/Shell";
-import { api, ApiError, place, type DeadlineResult, type LimitationRule, type Task } from "@/lib/api";
+import { api, ApiError, place, todayInIndia, type DeadlineResult, type Access, type LimitationRule, type Task } from "@/lib/api";
 
 const KIND_BADGE: Record<string, string> = { hearing: "", deadline: "bad", task: "ok" };
 
@@ -15,7 +15,8 @@ function sourceLink(matterId: string, t: Task) {
 export default function TasksTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {
   const canApprove = !!useMe()?.can_approve;
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [form, setForm] = useState({ kind: "hearing", title: "", due_date: "", notes: "" });
+  const [form, setForm] = useState({ kind: "hearing", title: "", due_date: "", notes: "", owner_id: "" });
+  const [people, setPeople] = useState<Access[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [scanMsg, setScanMsg] = useState<string | null>(null);
   const [outcomeFor, setOutcomeFor] = useState<string | null>(null);
@@ -24,7 +25,8 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
   const load = useCallback(() => api<Task[]>(`/matters/${matterId}/tasks`).then(setTasks), [matterId]);
   useEffect(() => {
     load();
-  }, [load]);
+    api<Access[]>(`/matters/${matterId}/access`).then(setPeople).catch(() => undefined);
+  }, [load, matterId]);
 
   async function run(fn: () => Promise<unknown>) {
     setError(null);
@@ -38,7 +40,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    await run(() => api(`/matters/${matterId}/tasks`, { method: "POST", json: { ...form, due_date: form.due_date || null, notes: form.notes || null } }));
+    await run(() => api(`/matters/${matterId}/tasks`, { method: "POST", json: { ...form, due_date: form.due_date || null, notes: form.notes || null, owner_id: form.owner_id || null } }));
     setForm({ ...form, title: "", due_date: "", notes: "" });
   }
 
@@ -50,7 +52,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
   }
 
   const patch = (id: string, json: object) => run(() => api(`/matters/${matterId}/tasks/${id}`, { method: "PATCH", json }));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInIndia();
   const suggested = tasks.filter((t) => t.review_status === "suggested");
   const open = tasks.filter((t) => t.review_status === "approved" && t.status !== "done");
   const done = tasks.filter((t) => t.review_status === "approved" && t.status === "done");
@@ -72,6 +74,10 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
           <input className="grow" placeholder={form.kind === "hearing" ? "Purpose, e.g. Arguments on interim application" : form.kind === "deadline" ? "e.g. File rejoinder" : "e.g. Collect certified copy"} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           <input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} style={{ width: 160 }} />
           <input placeholder="Notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} style={{ width: 200 }} />
+          <select aria-label="Assigned to" value={form.owner_id} onChange={(e) => setForm({ ...form, owner_id: e.target.value })} style={{ width: 150 }}>
+            <option value="">Nobody</option>
+            {people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}
+          </select>
           <button>Add</button>
           <button type="button" className="secondary" onClick={scan}>Find next dates in orders</button>
         </form>
@@ -139,7 +145,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                     {past && t.kind !== "hearing" && <span className="badge bad" style={{ marginLeft: 6 }}>overdue</span>}
                     {t.due_date === today && <span className="badge" style={{ marginLeft: 6 }}>today</span>}
                   </td>
-                  <td className="small">{t.notes}</td>
+                  <td className="small">{t.notes}{t.owner_name && <div className="muted">Assigned to {t.owner_name}</div>}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     {canEdit && t.kind === "hearing" && outcomeFor !== t.id && (
                       <button className="secondary" onClick={() => setOutcomeFor(t.id)}>Record outcome</button>

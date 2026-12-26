@@ -12,8 +12,8 @@ from .. import audit, job_handlers, jobs
 from ..ai.drafting import list_of_dates
 from ..ai.workflows import DISCLAIMER, refresh_conflicts
 from ..db import get_db
-from ..deps import Ctx, get_ctx, load_matter, require_approver
-from ..models import AIExecution, Conversation, Document, MatterEvent, Task
+from ..deps import Ctx, can_open, get_ctx, load_matter, require_approver
+from ..models import AIExecution, Conversation, Document, Matter, MatterEvent, Task
 from ..schemas import (AskIn, CaseReviewIn, ConversationIn, ConversationOut, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, JobOut, ListOfDatesIn,
                        TaskIn, TaskOut, TaskPatch)
 
@@ -199,9 +199,15 @@ def list_tasks(matter_id: str, include_rejected: bool = False, ctx: Ctx = Depend
     return sorted(tasks, key=lambda t: (t.status == "done", t.due_date is None, t.due_date or ""))
 
 
+def _check_owner(db: Session, ctx: Ctx, m: Matter, user_id: str | None) -> None:
+    if user_id and not can_open(db, ctx.tenant_id, user_id, m):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That person cannot open this matter. Share it with them first.")
+
+
 @router.post("/matters/{matter_id}/tasks", response_model=TaskOut, status_code=201)
 def add_task(matter_id: str, body: TaskIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id, write=True)
+    _check_owner(db, ctx, m, body.owner_id)
     t = Task(tenant_id=ctx.tenant_id, matter_id=m.id, created_by=ctx.user_id, **body.model_dump())
     db.add(t)
     db.flush()  # assigns the id for the audit record
@@ -220,6 +226,7 @@ def update_task(matter_id: str, task_id: str, body: TaskPatch, ctx: Ctx = Depend
         require_approver(ctx, "confirm or reject a suggested date")
     if "status" in changes and changes["status"] != t.status:
         t.completed_at = datetime.now(timezone.utc) if changes["status"] == "done" else None
+    _check_owner(db, ctx, m, changes.get("owner_id"))
     for k, v in changes.items():
         setattr(t, k, v)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="task.update", resource_type="task", resource_id=t.id)

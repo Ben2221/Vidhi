@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..deps import Ctx, accessible_matter_ids, firm_policy, get_ctx, load_matter, matter_permission
+from ..deps import Ctx, accessible_matter_ids, can_open, firm_policy, get_ctx, load_matter, matter_permission
 from ..downloads import content_disposition, safe_filename, withheld_reason
-from ..models import Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, Membership, Task, User
+from ..models import AuditEvent, Client, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Task, User
 from ..retrieval import search_matter
-from ..schemas import AccessIn, AccessOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch
+from ..schemas import AccessIn, AccessOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch, NoteIn, NoteOut, PartyIn
 from ..storage import get_store
 
 router = APIRouter(prefix="/matters", tags=["matters"])
@@ -47,6 +47,8 @@ def _out(db: Session, ctx: Ctx, m: Matter) -> MatterOut:
 def list_matters(
     q: str | None = None,
     status_: str | None = Query(default=None, alias="status"),
+    client_id: str | None = None,
+    lead_id: str | None = None,
     ctx: Ctx = Depends(get_ctx),
     db: Session = Depends(get_db),
 ):
@@ -59,16 +61,27 @@ def list_matters(
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Matter.title.ilike(like), Matter.case_number.ilike(like), Matter.court.ilike(like),
-                              Matter.practice_area.ilike(like)))
+                              Matter.practice_area.ilike(like), Matter.id.in_(select(Party.matter_id).where(Party.name.ilike(like)))))
+    if client_id:
+        stmt = stmt.where(Matter.id.in_(select(Party.matter_id).where(Party.client_id == client_id)))
+    if lead_id:
+        stmt = stmt.where(Matter.lead_id == lead_id)
     return _out_all(db, ctx, list(db.scalars(stmt.order_by(Matter.updated_at.desc())).all()))
+
+
+def _parties(db: Session, ctx: Ctx, given: list[PartyIn]) -> list[Party]:
+    wanted = {p.client_id for p in given if p.client_id}
+    if wanted - set(db.scalars(select(Client.id).where(Client.id.in_(wanted), Client.tenant_id == ctx.tenant_id))):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Client not found")
+    return [Party(tenant_id=ctx.tenant_id, seq=i, **p.model_dump()) for i, p in enumerate(given)]
 
 
 @router.post("", response_model=MatterOut, status_code=201)
 def create_matter(body: MatterIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     if ctx.role == "reviewer":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Reviewers cannot create matters")
-    data = body.model_dump()
-    m = Matter(tenant_id=ctx.tenant_id, created_by=ctx.user_id, **data)
+    m = Matter(tenant_id=ctx.tenant_id, created_by=ctx.user_id, lead_id=ctx.user_id, **body.model_dump(exclude={"parties"}))
+    m.parties = _parties(db, ctx, body.parties)
     db.add(m)
     db.flush()
     db.add(MatterAccess(tenant_id=ctx.tenant_id, matter_id=m.id, user_id=ctx.user_id, permission="owner", granted_by=ctx.user_id))
@@ -85,6 +98,10 @@ def get_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depend
 def update_matter(matter_id: str, body: MatterPatch, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id, write=True)
     changes = body.model_dump(exclude_unset=True)
+    if changes.get("lead_id") and not can_open(db, ctx.tenant_id, changes["lead_id"], m):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That person cannot open this matter. Share it with them first.")
+    if "parties" in changes:
+        changes["parties"] = _parties(db, ctx, body.parties or [])
     for k, v in changes.items():
         setattr(m, k, v)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.update", resource_type="matter",
@@ -152,6 +169,60 @@ def revoke_access(matter_id: str, user_id: str, ctx: Ctx = Depends(get_ctx), db:
                  resource_id=m.id, detail={"user_id": user_id})
 
 
+# --- notes and activity ------------------------------------------------------------------
+
+
+@router.get("/{matter_id}/notes", response_model=list[NoteOut])
+def list_notes(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)
+    return db.scalars(select(MatterNote).where(MatterNote.matter_id == m.id, MatterNote.tenant_id == ctx.tenant_id).order_by(MatterNote.created_at.desc())).all()
+
+
+@router.post("/{matter_id}/notes", response_model=NoteOut, status_code=201)
+def add_note(matter_id: str, body: NoteIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id, write=True)
+    n = MatterNote(tenant_id=ctx.tenant_id, matter_id=m.id, author_id=ctx.user_id, text=body.text)
+    db.add(n)
+    db.flush()
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="note.create", resource_type="note", resource_id=n.id)
+    db.refresh(n)
+    return n
+
+
+def _note(db: Session, ctx: Ctx, matter_id: str, note_id: str) -> MatterNote:
+    m = load_matter(db, ctx, matter_id, write=True)
+    n = db.scalar(select(MatterNote).where(MatterNote.id == note_id, MatterNote.matter_id == m.id, MatterNote.tenant_id == ctx.tenant_id))
+    if n is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")
+    if n.author_id != ctx.user_id and matter_permission(db, ctx, m) != "owner":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only its author or a matter owner can change a note")
+    return n
+
+
+@router.patch("/{matter_id}/notes/{note_id}", response_model=NoteOut)
+def change_note(matter_id: str, note_id: str, body: NoteIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    n = _note(db, ctx, matter_id, note_id)
+    n.text = body.text
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="note.update", resource_type="note", resource_id=n.id)
+    return n
+
+
+@router.delete("/{matter_id}/notes/{note_id}", status_code=204)
+def delete_note(matter_id: str, note_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    db.delete(_note(db, ctx, matter_id, note_id))
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="note.delete", resource_type="note", resource_id=note_id)
+
+
+@router.get("/{matter_id}/activity")
+def activity(matter_id: str, limit: int = Query(default=100, ge=1, le=500), ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    """Who did what in this matter, from the audit log. Details stay in the log itself, which only admins see."""
+    m = load_matter(db, ctx, matter_id)
+    rows = db.execute(select(AuditEvent, User.name).outerjoin(User, User.id == AuditEvent.actor_id).where(
+        AuditEvent.matter_id == m.id, AuditEvent.tenant_id == ctx.tenant_id, AuditEvent.outcome == "success")
+        .order_by(AuditEvent.created_at.desc()).limit(limit)).all()
+    return [{"id": e.id, "action": e.action, "who": name, "at": e.created_at} for e, name in rows]
+
+
 # --- search & export ------------------------------------------------------------------
 
 
@@ -208,6 +279,8 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
             "facts": [FactOut.model_validate(x).model_dump(mode="json") for x in facts],
             "links": [EvidenceLinkOut.model_validate(x).model_dump(mode="json") for x in links],
             "findings": [FindingOut.model_validate(x).model_dump(mode="json") for x in findings]}, ensure_ascii=False, indent=1))
+        notes = db.scalars(select(MatterNote).where(MatterNote.matter_id == m.id).order_by(MatterNote.created_at)).all()
+        zf.writestr("notes.json", json.dumps([NoteOut.model_validate(x).model_dump(mode="json") for x in notes], ensure_ascii=False, indent=1))
         for dr in db.scalars(select(Draft).where(Draft.matter_id == m.id)).all():
             zf.writestr(f"drafts/{dr.id}.md", dr.content)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.export", resource_type="matter", resource_id=m.id,
