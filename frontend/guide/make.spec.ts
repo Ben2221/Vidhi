@@ -10,7 +10,9 @@ import { courtFile } from "../guide.config";
 const out = mkdtempSync(path.join(tmpdir(), "vidhi-guide-"));
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
-test.use({ viewport: { width: 1000, height: 760 }, deviceScaleFactor: 1.6, colorScheme: "light" });
+const W = 1200;
+const SIDE = 216; // the navigation, left out of pictures of one part of a page
+test.use({ viewport: { width: W, height: 760 }, deviceScaleFactor: 1.4, colorScheme: "light" });
 
 test("make the guide", async ({ page, browser }) => {
   const python_ = python.includes("/") || python.includes("\\") ? path.resolve("../backend", python) : python;
@@ -20,7 +22,7 @@ test("make the guide", async ({ page, browser }) => {
     const box = from ? await from.boundingBox() : null;
     const total = await page.evaluate(() => document.documentElement.scrollHeight);
     const y = box ? Math.max(0, box.y - 14) : 0;
-    await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: true, clip: { x: 0, y, width: 1000, height: Math.min(height, total - y) } });
+    await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: true, clip: { x: from ? SIDE : 0, y, width: from ? W - SIDE : W, height: Math.min(height, total - y) } });
   }
   const tab = (p: Page, name: string) => p.locator(".tabs").getByRole("button", { name, exact: true }).click();
 

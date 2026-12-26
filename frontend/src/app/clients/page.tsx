@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/Shell";
+import Empty from "@/components/Empty";
 import { api, type Client } from "@/lib/api";
 
 const EMPTY = { name: "", kind: "person", email: "", phone: "", address: "", notes: "" };
@@ -83,14 +84,14 @@ export default function ClientsPage() {
           )}
           <div className="row">
             <button>Save client</button>
-            {open && me?.can_approve && <button type="button" className="ghost" onClick={() => confirm(`Delete ${open.name}?`) && act(() => api(`/clients/${open.id}`, { method: "DELETE" }))}>Delete</button>}
+            {open && me?.can_approve && <button type="button" className="ghost danger" onClick={() => confirm(`Delete ${open.name}?`) && act(() => api(`/clients/${open.id}`, { method: "DELETE" }))}>Delete</button>}
             <button type="button" className="ghost" onClick={() => { setForm(null); setOpen(null); }}>Close</button>
           </div>
         </form>
       )}
       <input aria-label="Search clients" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 420 }} />
       <div className="panel">
-        {clients.length === 0 && <div className="muted">No clients yet. Approving and converting an enquiry adds one.</div>}
+        {clients.length === 0 && <Empty title={q ? "No client found" : "No clients yet"}><p>{q ? "No name matches this search." : "Add one here. Approving and converting an enquiry also adds one."}</p></Empty>}
         {clients.length > 0 && (
           <table>
             <tbody>

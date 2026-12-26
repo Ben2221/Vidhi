@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMe } from "@/components/Shell";
-import { api, inIndia, type CourtWatch } from "@/lib/api";
+import { api, day, inIndia, type CourtWatch } from "@/lib/api";
 
 /** Says plainly whether anything outside Vidhi is being checked, when it last worked, and what it showed. */
 export default function CourtSource({ matterId, canEdit, onChecked }: { matterId: string; canEdit: boolean; onChecked: () => void }) {
@@ -40,7 +40,7 @@ export default function CourtSource({ matterId, canEdit, onChecked }: { matterId
         {w.enabled && w.last_error && <span className="badge bad">{w.found ? "may be out of date" : "last check failed"}</span>}
         {w.enabled && !w.last_error && w.found === false && <span className="badge warn">does not list this case</span>}
         {w.enabled && w.found && (
-          <span>shows next date {w.listing.next_date ?? "none"}{w.listing.purpose && ` (${w.listing.purpose})`}{w.listing.status && `, status ${w.listing.status}`}.</span>
+          <span>shows next date {day(w.listing.next_date) || "none"}{w.listing.purpose && ` (${w.listing.purpose})`}{w.listing.status && `, status ${w.listing.status}`}.</span>
         )}
         {w.enabled && w.last_error && <div className="small" style={{ color: "var(--bad)" }}>{w.last_error} {w.last_ok_at ? `Last read on ${inIndia(w.last_ok_at)}; dates may have changed since.` : "It has never been read for this matter."}</div>}
         {w.enabled && !w.last_error && w.last_ok_at && <div className="small muted">Read on {inIndia(w.last_ok_at)}{w.as_of && `, data of ${inIndia(w.as_of)}`}. Check the court&apos;s own cause list.</div>}

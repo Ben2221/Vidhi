@@ -4,15 +4,15 @@ import { useEffect, useState } from "react";
 
 export default function PublicPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div style={{ maxWidth: 420, margin: "10vh auto", padding: 24 }}>
-      <div className="brand" style={{ fontSize: 28, marginBottom: 12 }}>
-        VIDHI<span>.</span>
+    <main className="sheet">
+      <div>
+        <div className="brand">Vidhi</div>
+        <div className="panel stack" style={{ marginTop: 20 }}>
+          <h2>{title}</h2>
+          {children}
+        </div>
       </div>
-      <div className="panel stack">
-        <h2 style={{ margin: 0 }}>{title}</h2>
-        {children}
-      </div>
-    </div>
+    </main>
   );
 }
 

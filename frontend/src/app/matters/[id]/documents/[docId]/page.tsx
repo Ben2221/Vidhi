@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import Highlight from "@/components/Highlight";
+import Loading from "@/components/Loading";
 import { api, download, hasPages, type Doc, type Page } from "@/lib/api";
 
 function Viewer() {
@@ -26,7 +27,7 @@ function Viewer() {
   }, [pageNo, pages]);
 
   if (error) return <div className="error">{error}</div>;
-  if (!doc) return <div className="muted">Loading…</div>;
+  if (!doc) return <Loading />;
   const page = pages.find((p) => p.page_number === pageNo);
   const go = (n: number) => router.replace(`/matters/${id}/documents/${docId}?page=${n}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
 
@@ -34,7 +35,7 @@ function Viewer() {
     <div className="stack">
       <div className="row">
         <div className="grow">
-          <Link href={`/matters/${id}`} className="small">← Back to matter</Link>
+          <Link href={`/matters/${id}?tab=Documents`} className="small">← Back to matter</Link>
           <h1>{doc.filename}</h1>
           <div className="muted small">
             {doc.doc_type.replaceAll("_", " ")} · {doc.page_count} {hasPages(doc.filename) ? "pages" : "parts"} · SHA-256 <span className="mono">{doc.sha256}</span> · parser {doc.parser_version}
@@ -50,13 +51,13 @@ function Viewer() {
           Word files have no fixed page numbers. The part numbers here are Vidhi's own and will not match pages in your copy.
         </div>
       )}
-      <div className="notice small" style={{ background: "var(--accent-soft)", color: "var(--accent)", borderColor: "var(--line)" }}>
+      <div className="muted small">
         Extracted text shown below. Always confirm against the original document before relying on it.
       </div>
 
       <div className="row">
         <button className="secondary" disabled={pageNo <= 1} onClick={() => go(pageNo - 1)}>← Previous</button>
-        <select value={pageNo} onChange={(e) => go(Number(e.target.value))} style={{ width: 140 }}>
+        <select aria-label="Page" value={pageNo} onChange={(e) => go(Number(e.target.value))} style={{ width: 140 }}>
           {pages.map((p) => (
             <option key={p.page_number} value={p.page_number}>
               {hasPages(doc.filename) ? "Page" : "Part"} {p.page_number}{p.low_confidence ? " ⚠" : ""}
@@ -83,7 +84,7 @@ function Viewer() {
 
 export default function DocumentViewerPage() {
   return (
-    <Suspense fallback={<div className="muted">Loading…</div>}>
+    <Suspense fallback={<Loading />}>
       <Viewer />
     </Suspense>
   );

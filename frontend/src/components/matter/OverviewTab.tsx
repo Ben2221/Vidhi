@@ -116,7 +116,7 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
               {access.map((a) => (
                 <tr key={a.user_id}>
                   <td>{a.name}<div className="muted small">{a.email}</div></td>
-                  <td><span className="badge">{a.permission}</span>{a.expires_at && <div className="small muted">until {new Date(a.expires_at).toLocaleDateString()}</div>}</td>
+                  <td><span className="badge">{a.permission}</span>{a.expires_at && <div className="small muted">until {new Date(a.expires_at).toLocaleDateString("en-IN")}</div>}</td>
                   <td>
                     {isOwner && (
                       <button className="ghost" onClick={() => api(`/matters/${matter.id}/access/${a.user_id}`, { method: "DELETE" }).then(loadAccess)}>

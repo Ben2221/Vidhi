@@ -23,7 +23,7 @@ export default function ResearchTab({ matterId }: { matterId: string }) {
                 <tr key={d.id}>
                   <td><Link href={`/drafts/${d.id}`}>{d.title}</Link></td>
                   <td><span className={`badge ${d.status === "approved" ? "ok" : "warn"}`}>{d.status}</span></td>
-                  <td className="muted small">{new Date(d.updated_at).toLocaleString()}</td>
+                  <td className="muted small">{new Date(d.updated_at).toLocaleString("en-IN")}</td>
                 </tr>
               ))}
             </tbody>

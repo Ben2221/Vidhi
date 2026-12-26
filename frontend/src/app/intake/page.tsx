@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import IntakeFields, { EMPTY_FORM, toEditing, toForm } from "@/components/IntakeFields";
+import Empty from "@/components/Empty";
 import { api, type Intake } from "@/lib/api";
 
 const TONE: Record<string, string> = { open: "warn", approved: "ok", converted: "", declined: "bad" };
@@ -46,7 +47,7 @@ export default function IntakePage() {
         </form>
       )}
       <div className="panel">
-        {rows.length === 0 && <div className="muted">No enquiries yet.</div>}
+        {rows.length === 0 && <Empty title="No enquiries yet"><p>Record what a new client says before there is a matter. Vidhi then checks the names for conflicts.</p></Empty>}
         {rows.length > 0 && (
           <table>
             <tbody>

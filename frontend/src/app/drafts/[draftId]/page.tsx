@@ -8,6 +8,7 @@ import JobStatus from "@/components/JobStatus";
 import Markdown from "@/components/Markdown";
 import Redline from "@/components/Redline";
 import { useMe } from "@/components/Shell";
+import Loading from "@/components/Loading";
 import { api, ApiError, download, inIndia, runJob, type CompareResult, type Draft, type DraftIssue, type DraftVersion, type Job } from "@/lib/api";
 
 export default function DraftPage() {
@@ -85,16 +86,20 @@ export default function DraftPage() {
     });
 
   if (error && !draft) return <div className="error">{error}</div>;
-  if (!draft) return <div className="muted">Loading…</div>;
+  if (!draft) return <Loading />;
   const approved = draft.status === "approved";
+  const side = !editing && (issues.length > 0 || !approved); // what to settle, beside the text
 
   return (
     <div className="stack">
       {draft.matter_id && <Link href={`/matters/${draft.matter_id}?tab=Drafting`} className="small no-print">← Back to matter</Link>}
-      <div className="row no-print">
-        {editing ? <input className="grow" aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} /> : <h1 className="grow">{draft.title}</h1>}
+      <header className="draft-head no-print">
+        {editing ? <input aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} /> : <h1>{draft.title}</h1>}
+        <div className="row">
         <span className="muted small">version {draft.version}</span>
         <span className={`badge ${approved ? "ok" : "warn"}`}>{approved ? "approved by advocate" : "draft - requires review"}</span>
+        </div>
+        <div className="actions">
         {editing ? (
           <>
             <button onClick={() => patch({ title, content })}>Save</button>
@@ -130,7 +135,7 @@ export default function DraftPage() {
             </button>
             {(!approved || canApprove) && (
               <button
-                className="ghost"
+                className="ghost danger"
                 onClick={() => confirm("Delete this draft and all its versions?") && attempt(async () => {
                   await api(`/drafts/${draftId}`, { method: "DELETE" });
                   router.replace(draft.matter_id ? `/matters/${draft.matter_id}` : "/drafts");
@@ -141,14 +146,17 @@ export default function DraftPage() {
             )}
           </>
         )}
-      </div>
+        </div>
+      </header>
       {error && <div className="error no-print">{error}</div>}
 
-      {!editing && issues.length > 0 && (
-        <div className="panel stack no-print" data-testid="issues">
+      <div className={`draft ${side ? "with-side" : ""}`}>
+      {side && <aside className="draft-side stack no-print">
+      {issues.length > 0 && (
+        <div className="panel stack" data-testid="issues">
           <strong>{issues.length} point{issues.length === 1 ? "" : "s"} to settle{approved ? ", accepted at approval" : " before approval"}</strong>
           <div className="muted small">Found by rules in the text as it now stands. An empty list would not mean that the draft is right.</div>
-          <ul style={{ margin: 0 }}>
+          <ul>
             {issues.map((i, n) => <li key={n}>{i.text}{i.where && <span className="muted small">: {i.where}</span>}</li>)}
           </ul>
           {asking && (
@@ -161,18 +169,20 @@ export default function DraftPage() {
         </div>
       )}
 
-      {!editing && !approved && (
-        <div className="row small no-print">
+      {!approved && (
+        <div className="panel stack small">
           <button className="secondary" disabled={!!reading} onClick={readAgain}>Ask for a second reading</button>
-          <span className="muted grow">
+          <div className="muted">
             {readingNotice ??
               (draft.model_review
                 ? `Last second reading: ${inIndia(draft.model_review.at)}, version ${draft.model_review.version}, ${draft.model_review.doubts.length} doubt${draft.model_review.doubts.length === 1 ? "" : "s"}. No doubts would not mean that the draft is right.`
                 : "A model compares the draft with its sources and raises doubts. It cannot approve anything.")}
-          </span>
+          </div>
           {reading && <JobStatus job={reading} />}
         </div>
       )}
+
+      </aside>}
 
       <div className="panel document">
         {!approved && <div className="print-only"><strong>DRAFT - not approved</strong></div>}
@@ -181,6 +191,7 @@ export default function DraftPage() {
         ) : (
           <Markdown source={clean ?? draft.content} />
         )}
+      </div>
       </div>
 
       <div className="no-print stack">

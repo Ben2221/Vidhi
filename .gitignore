@@ -25,7 +25,7 @@ Thumbs.db
 eval-report.json
 
 # Browser tests
-frontend/.next-e2e/
+frontend/.next-e2e*/
 frontend/test-results/
 frontend/playwright-report/
 

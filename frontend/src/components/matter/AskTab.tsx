@@ -81,7 +81,7 @@ export default function AskTab({ matterId }: { matterId: string }) {
             <option value="">New conversation</option>
             {saved.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
           </select>
-          {current && <button className="ghost" disabled={busy} onClick={remove}>Delete</button>}
+          {current && <button className="ghost danger" disabled={busy} onClick={remove}>Delete</button>}
         </div>
       )}
       {error && <div className="error">{error}</div>}

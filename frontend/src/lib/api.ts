@@ -528,4 +528,7 @@ export type CourtWatch = {
   listing: { next_date?: string | null; purpose?: string | null; status?: string | null };
 };
 export type Notice = { id: string; matter_id: string; matter_title: string | null; kind: string; text: string; read_at: string | null; created_at: string };
+/** A date for reading, "4 Feb 2027", from a date or a time. */
+export const day = (iso: string | null | undefined) =>
+  iso ? new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
 export const inIndia = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });

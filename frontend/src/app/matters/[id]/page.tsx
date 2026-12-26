@@ -2,6 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import Loading from "@/components/Loading";
 import AskTab from "@/components/matter/AskTab";
 import ChronologyTab from "@/components/matter/ChronologyTab";
 import DocumentsTab from "@/components/matter/DocumentsTab";
@@ -27,37 +28,49 @@ export default function MatterPage() {
     if (wanted && (TABS as readonly string[]).includes(wanted)) setTab(wanted as Tab);
   }, []);
 
+  /** The address keeps the open tab, so that Back and a reload return to it. */
+  function show(t: Tab) {
+    setTab(t);
+    window.history.replaceState(null, "", `?tab=${encodeURIComponent(t)}`);
+  }
+
   const load = useCallback(() => {
     api<Matter>(`/matters/${id}`).then(setMatter).catch((e) => setError(e.message));
   }, [id]);
   useEffect(load, [load]);
 
   if (error) return <div className="error">{error}</div>;
-  if (!matter) return <div className="muted">Loading…</div>;
+  if (!matter) return <Loading />;
+  const docket = ([
+    ["Court", matter.court],
+    ["Case number", matter.case_number],
+    ["CNR", matter.cnr],
+    ["Practice area", matter.practice_area],
+    ["Status", matter.status[0].toUpperCase() + matter.status.slice(1)],
+    ["Your access", matter.permission === "owner" ? "Owner" : `Can ${matter.permission}`],
+  ] as const).filter(([, value]) => value);
   const canEdit = matter.permission === "edit" || matter.permission === "owner";
 
   return (
     <div>
+      <header className="cover">
       <div className="row">
-        <div className="grow">
-          <h1>{matter.title}</h1>
-          <div className="muted">
-            {[matter.court, matter.case_number, matter.practice_area].filter(Boolean).join(" · ") || "No court details yet"}
-            {" · "}
-            <span className="badge">{matter.status}</span> <span className="badge">{matter.permission} access</span>
-          </div>
-        </div>
+        <h1 className="grow">{matter.title}</h1>
         <button className="secondary" onClick={() => download(`/matters/${id}/export`, `${matter.title}.zip`)}>
           Export matter
         </button>
       </div>
-      <div className="tabs">
+      <dl className="docket">
+        {docket.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <nav className="tabs" aria-label="Sections of this matter">
         {TABS.map((t) => (
-          <button key={t} className={t === tab ? "active" : ""} onClick={() => setTab(t)}>
+          <button key={t} className={t === tab ? "active" : ""} aria-current={t === tab ? "true" : undefined} onClick={() => show(t)}>
             {t}
           </button>
         ))}
-      </div>
+      </nav>
+      </header>
       {tab === "Documents" && <DocumentsTab matterId={id} canEdit={canEdit} />}
       {tab === "Ask" && <AskTab matterId={id} />}
       {tab === "Assistant" && <PlansTab matterId={id} canEdit={canEdit} />}

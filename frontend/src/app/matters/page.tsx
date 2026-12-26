@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api, parseParties, type Matter } from "@/lib/api";
+import Empty from "@/components/Empty";
+import Loading from "@/components/Loading";
+import { api, day, parseParties, type Matter } from "@/lib/api";
 
 const EMPTY = { title: "", court: "", case_number: "", cnr: "", practice_area: "", jurisdiction: "", description: "", parties: "" };
 
 export default function MattersPage() {
-  const [matters, setMatters] = useState<Matter[]>([]);
+  const [matters, setMatters] = useState<Matter[] | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("active");
   const [showNew, setShowNew] = useState(false);
@@ -99,8 +101,8 @@ export default function MattersPage() {
       {error && <div className="error">{error}</div>}
 
       <div className="row">
-        <input className="grow" placeholder="Search title, party, case number, court…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 420 }} />
-        <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 160 }}>
+        <input className="grow" aria-label="Search matters" placeholder="Search title, party, case number, court…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 420 }} />
+        <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 160 }}>
           <option value="active">Active</option>
           <option value="closed">Closed</option>
           <option value="archived">Archived</option>
@@ -108,8 +110,21 @@ export default function MattersPage() {
         </select>
       </div>
 
-      <div className="panel" style={{ padding: 0 }}>
-        <table>
+      {!matters && !error && <Loading />}
+      {matters?.length === 0 && (
+        <div className="panel">
+          {q || status !== "active" ? (
+            <Empty title="No matter found"><p>Nothing matches this search and status. Try fewer words, or choose All.</p></Empty>
+          ) : (
+            <Empty title="No matters yet">
+              <p>A matter holds one case: its papers, dates, evidence and drafts. Create it first, then upload the case file.</p>
+              {!showNew && <button onClick={() => setShowNew(true)}>Create your first matter</button>}
+            </Empty>
+          )}
+        </div>
+      )}
+      {matters && matters.length > 0 && <div className="panel" style={{ padding: 0 }}>
+        <table className="list">
           <thead>
             <tr>
               <th>Matter</th>
@@ -128,22 +143,15 @@ export default function MattersPage() {
                   {m.permission === "view" && <span className="badge" style={{ marginLeft: 6 }}>view only</span>}
                 </td>
                 <td>{m.court ?? <span className="muted">-</span>}</td>
-                <td className="mono">{m.case_number ?? ""}</td>
+                <td className="nowrap">{m.case_number ?? ""}</td>
                 <td>{m.practice_area ?? ""}</td>
                 <td>{m.document_count}</td>
-                <td className="muted small">{new Date(m.updated_at).toLocaleDateString()}</td>
+                <td className="muted nowrap">{day(m.updated_at)}</td>
               </tr>
             ))}
-            {matters.length === 0 && (
-              <tr>
-                <td colSpan={6} className="muted">
-                  No matters yet. Create one to upload a case file.
-                </td>
-              </tr>
-            )}
           </tbody>
         </table>
-      </div>
+      </div>}
     </div>
   );
 }

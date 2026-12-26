@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import NavLink from "@/components/NavLink";
 import { api, type Notice } from "@/lib/api";
 
 export default function NoticeCount() {
@@ -11,5 +11,5 @@ export default function NoticeCount() {
   useEffect(() => {
     api<Notice[]>("/notifications?unread=true").then((all) => setN(all.length)).catch(() => undefined); // the page itself reports problems
   }, [path]);
-  return <Link href="/notifications">Notifications{n > 0 && <span className="badge warn" style={{ marginLeft: 4 }}>{n}</span>}</Link>;
+  return <NavLink href="/notifications" icon="notifications">Notifications{n > 0 && <span className="badge warn">{n}</span>}</NavLink>;
 }

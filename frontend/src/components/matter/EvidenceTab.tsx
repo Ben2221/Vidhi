@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import JobStatus from "@/components/JobStatus";
 import { useMe } from "@/components/Shell";
+import Empty from "@/components/Empty";
 import { api, follow, place, runJob, type Doc, type Draft, type EvidenceLink, type Finding, type Job, type Matrix } from "@/lib/api";
 
 type Outcome = {
@@ -222,15 +223,15 @@ export default function EvidenceTab({ matterId, canEdit }: { matterId: string; c
   return (
     <div className="stack">
       <div className="row">
-        <div className="grow muted">
+        <div className="grow muted lead">
           What each side says, and which document supports or contradicts it. Listing a fact does not mean that it is true. Suggestions stay
           suggestions until you approve them.
         </div>
         {canEdit && (
           <>
             <button className="secondary" onClick={() => { setEditing(null); setDraft({ text: "", kind: "fact", side: "unknown" }); setAdding(!adding); }}>Add fact</button>
-            <button onClick={() => run("/facts/generate")} disabled={busy}>Find facts</button>
-            <button onClick={() => run("/evidence/map")} disabled={busy || rows.length === 0}>Link evidence</button>
+            <button className={rows.length ? "secondary" : ""} onClick={() => run("/facts/generate")} disabled={busy}>Find facts</button>
+            <button className={rows.length ? "" : "secondary"} onClick={() => run("/evidence/map")} disabled={busy || rows.length === 0}>Link evidence</button>
             <button className="secondary" onClick={exportMatrix} disabled={rows.length === 0}>Matrix as draft</button>
           </>
         )}
@@ -241,7 +242,7 @@ export default function EvidenceTab({ matterId, canEdit }: { matterId: string; c
 
       <div className="panel">
         <h2>Facts and evidence</h2>
-        {rows.length === 0 && <div className="muted">No facts yet.</div>}
+        {rows.length === 0 && <Empty title="No facts yet"><p>Find facts in the pleadings and letters of this matter, or add one yourself.</p></Empty>}
         {gaps > 0 && <div className="notice">{gaps} of {rows.length} have no linked support yet. That may mean a document is missing, or only that it has not been linked.</div>}
         {rows.map(factRow)}
       </div>

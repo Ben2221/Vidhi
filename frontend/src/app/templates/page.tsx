@@ -56,7 +56,7 @@ export default function TemplatesPage() {
                 <td style={{ textAlign: "right" }}>
                   <button className="ghost" onClick={() => setOpen(t)}>{t.built_in || !canChange ? "View" : "Edit"}</button>
                   {canChange && t.built_in && <button className="ghost" onClick={() => setOpen({ ...t, id: null, built_in: false, name: `Our ${t.name.toLowerCase()}` })}>Copy</button>}
-                  {canChange && !t.built_in && <button className="ghost" onClick={() => confirm(`Delete "${t.name}"?`) && act(() => api(`/templates/${t.id}`, { method: "DELETE" }))}>Delete</button>}
+                  {canChange && !t.built_in && <button className="ghost danger" onClick={() => confirm(`Delete "${t.name}"?`) && act(() => api(`/templates/${t.id}`, { method: "DELETE" }))}>Delete</button>}
                 </td>
               </tr>
             ))}

@@ -102,7 +102,7 @@ export default function CourtOrders({ matterId, canEdit, hearings, onRead }: { m
               </select>
             )}
             {canEdit && o.document_id && <button className="secondary" disabled={!!busy} onClick={() => readDirections(o)}>{busy === o.id ? "Reading…" : "Read directions"}</button>}
-            {canEdit && <button className="ghost" onClick={() => confirm("Remove this entry? The document stays.") && act(async () => { await api(`${base}/${o.id}`, { method: "DELETE" }); onRead(); })}>Remove</button>}
+            {canEdit && <button className="ghost danger" onClick={() => confirm("Remove this entry? The document stays.") && act(async () => { await api(`${base}/${o.id}`, { method: "DELETE" }); onRead(); })}>Remove</button>}
           </div>
         );
       })}
