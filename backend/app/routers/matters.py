@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, matter_permission
+from ..downloads import content_disposition, safe_filename, withheld_reason
 from ..models import Document, DocumentPage, Draft, Matter, MatterAccess, MatterEvent, Membership, Task, User
 from ..retrieval import search_matter
 from ..schemas import AccessIn, AccessOut, MatterIn, MatterOut, MatterPatch
@@ -149,7 +150,10 @@ def search(matter_id: str, q: str = Query(min_length=2), k: int = Query(default=
 
 @router.get("/{matter_id}/export")
 def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    """Portable export: originals + extracted pages + chronology + tasks + drafts as open formats."""
+    """Portable export: originals + extracted pages + chronology + tasks + drafts as open formats.
+
+    Quarantined and unscanned originals are left out; the manifest lists them with the reason.
+    """
     m = load_matter(db, ctx, matter_id)
     buf = io.BytesIO()
     store = get_store()
@@ -157,14 +161,20 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
         zf.writestr("matter.json", json.dumps(MatterOut.model_validate(m).model_dump(mode="json"), indent=2))
         docs = db.scalars(select(Document).where(Document.matter_id == m.id, Document.tenant_id == ctx.tenant_id)).all()
         manifest = []
+        withheld_count = 0
         for d in docs:
-            path = f"documents/{d.id}_{d.filename}"
-            zf.writestr(path, store.get(d.storage_key))
+            withheld = withheld_reason(d)
+            path = None if withheld else f"documents/{d.id}_{d.filename}"
+            if path:
+                zf.writestr(path, store.get(d.storage_key))
+            else:
+                withheld_count += 1
             pages = db.scalars(select(DocumentPage).where(DocumentPage.document_id == d.id).order_by(DocumentPage.page_number)).all()
             zf.writestr(f"extracted/{d.id}.json", json.dumps(
                 [{"page": p.page_number, "method": p.extraction_method, "low_confidence": p.low_confidence, "text": p.text} for p in pages],
                 ensure_ascii=False, indent=1))
-            manifest.append({"id": d.id, "filename": d.filename, "sha256": d.sha256, "path": path, "doc_type": d.doc_type,
+            manifest.append({"id": d.id, "filename": d.filename, "sha256": d.sha256, "path": path, "withheld": withheld,
+                             "doc_type": d.doc_type,
                              "uploaded": d.created_at.isoformat(), "parser_version": d.parser_version})
         zf.writestr("documents/manifest.json", json.dumps(manifest, indent=2))
         events = db.scalars(select(MatterEvent).where(MatterEvent.matter_id == m.id)).all()
@@ -176,7 +186,8 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
         zf.writestr("tasks.json", json.dumps([{"kind": t.kind, "title": t.title, "due": t.due_date, "status": t.status, "notes": t.notes} for t in tasks], indent=1))
         for dr in db.scalars(select(Draft).where(Draft.matter_id == m.id)).all():
             zf.writestr(f"drafts/{dr.id}.md", dr.content)
-    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.export", resource_type="matter", resource_id=m.id)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.export", resource_type="matter", resource_id=m.id,
+                 detail={"documents_withheld": withheld_count})
     buf.seek(0)
-    safe = "".join(c if c.isalnum() else "_" for c in m.title)[:60]
-    return StreamingResponse(buf, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{safe}.zip"'})
+    return StreamingResponse(buf, media_type="application/zip",
+                             headers={"Content-Disposition": content_disposition(f"{safe_filename(m.title, 'matter', 60)}.zip")})

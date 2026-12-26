@@ -13,6 +13,7 @@ from ..ai.workflows import research_note
 from ..config import get_settings
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_platform_admin
+from ..downloads import content_disposition, safe_filename
 from ..ingestion.extract import FileRejected, validate_file
 from ..ingestion.pipeline import PARSER_VERSION, build_authority_passages
 from ..models import AuthorityPassage, Draft, LegalAuthority, LegalSource
@@ -90,9 +91,8 @@ def export_draft_docx(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = 
     data = markdown_to_docx(d.title, d.content)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.export", resource_type="draft",
                  resource_id=d.id, detail={"format": "docx"})
-    safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in d.title)[:80].strip() or "draft"
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    headers={"Content-Disposition": f'attachment; filename="{safe}.docx"'})
+                    headers={"Content-Disposition": content_disposition(f"{safe_filename(d.title, 'draft', 80)}.docx")})
 
 
 @router.patch("/drafts/{draft_id}", response_model=DraftOut)

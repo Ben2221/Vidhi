@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     jwt_ttl_minutes: int = 60 * 12
 
     # Comma-separated e-mails allowed to manage the shared public-law corpus and source registry.
+    # Each account must also be confirmed once: python -m app.platform_admin grant <email>
     platform_admins: str = ""
 
     cors_origins: str = "http://localhost:3000"

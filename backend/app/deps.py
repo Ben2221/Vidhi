@@ -42,7 +42,8 @@ class Ctx:
 
     @property
     def is_platform_admin(self) -> bool:
-        return self.user.email.lower() in get_settings().platform_admin_emails
+        # Listed in the settings and confirmed by an operator: anyone can register a listed address first.
+        return self.user.platform_admin_confirmed and self.user.email.lower() in get_settings().platform_admin_emails
 
 
 def get_ctx(

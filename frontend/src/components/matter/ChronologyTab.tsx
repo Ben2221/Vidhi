@@ -21,13 +21,14 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
     setBusy(true);
     setInfo(null);
     try {
-      const r = await api<{ events_created: number; events_dropped_unverified: number; documents: number; mode: string; notice: string | null }>(
+      const r = await api<{ events_created: number; events_dropped_unverified: number; events_already_reviewed: number; documents: number; mode: string; notice: string | null }>(
         `/matters/${matterId}/chronology/generate`,
         { method: "POST" },
       );
       setInfo(
         `${r.events_created} events suggested from ${r.documents} documents (${r.mode === "ai" ? "AI extraction" : "rule-based extraction"}).` +
           (r.events_dropped_unverified ? ` ${r.events_dropped_unverified} discarded because their quote could not be found in the source.` : "") +
+          (r.events_already_reviewed ? ` ${r.events_already_reviewed} skipped because you have already reviewed them.` : "") +
           (r.notice ? ` ${r.notice}` : ""),
       );
       load();

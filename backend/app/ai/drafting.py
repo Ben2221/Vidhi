@@ -23,7 +23,9 @@ from .workflows import (
     DISCLAIMER,
     SYSTEM_RULES,
     _annotate,
+    _matter_line,
     _record,
+    _safe,
     _source_view,
     _statement_schema,
     build_pack,
@@ -190,8 +192,8 @@ def case_review(db: Session, ctx: Ctx, matter: Matter, focus: str | None = None)
         out = {"overview": [], "contradictions": [], "missing_evidence": [], "opposing_arguments": [],
                "questions_for_client": [], "status": "insufficient_evidence"}
     else:
-        focus_line = f"\n\nThe advocate asks you to focus on: <focus>{focus}</focus>" if focus else ""
-        user = (f"Matter: {matter.title} | Court: {matter.court or 'unknown'} | Case no.: {matter.case_number or 'unknown'}\n\n"
+        focus_line = f"\n\nThe advocate asks you to focus on: <focus>{_safe(focus)}</focus>" if focus else ""
+        user = (f"{_matter_line(matter)}\n\n"
                 f"{sources_xml}\n\nReview this case file.{focus_line}")
         try:
             result = get_provider().generate_json(system=CASE_REVIEW_SYSTEM, user=user, schema=CASE_REVIEW_SCHEMA)

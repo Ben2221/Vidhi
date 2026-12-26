@@ -1,0 +1,167 @@
+# Vidhi implementation roadmap
+
+This plan follows from the [architecture audit](ARCHITECTURE_AUDIT.md) of 26 December 2026. Codes such as D1, S3 and T1 refer to findings there.
+
+## Approach
+
+- Extend the existing application. No rewrite, and no change of framework.
+- Finish each phase to its exit criteria before starting the next.
+- Every AI output cites its source, is checked by code, and stays a suggestion until a lawyer approves it.
+- Every schema change ships as an Alembic migration that preserves existing data.
+- Every fix ships with a test that fails without it.
+
+The phases match the product brief, with three changes to the order:
+
+| Change | Reason |
+|---|---|
+| Background AI jobs, usage limits and row-level security move from Phases 7 and 8 into Phase 1 | Every later AI feature needs the first two, and row-level security is much cheaper to add while there are 16 tables. |
+| The evaluation set starts in Phase 1 | Phase 2 cannot show that retrieval improved without it. |
+| Reminders move from Phase 6 to Phase 1 | They are small, need no court integration, and prevent missed dates. |
+
+Sizes are relative: S is a contained change, M touches several modules, L needs new tables, screens and evaluation.
+
+## Phase 1: Stabilisation
+
+### 1A. Correctness and safety fixes
+
+Do these first. They are independent, so each can be its own commit.
+
+| Work | Findings | Size | Main files |
+|---|---|---|---|
+| Done: encode download filenames correctly (RFC 5987) in one shared helper | D2 | S | `routers/documents.py`, `matters.py`, `research.py` |
+| Done: leave quarantined and unscanned files out of exports, and list them in the manifest | D3, S2 | S | `routers/matters.py` |
+| Done: stop regeneration from duplicating approved events or reviving rejected ones | D5 | S | `ai/workflows.py` |
+| Tighten citation validation, and rename the badge | D1 | M | `ai/validation.py`, `components/Grounded.tsx` |
+| Done: escape filenames, titles and focus text in prompts | S7 | S | `ai/workflows.py`, `ai/drafting.py` |
+| Done: require operator confirmation before granting platform admin rights | S1 | S | `deps.py`, `routers/auth.py` |
+| Limit expanded size, page count and parse time; reject locked PDFs with a clear message | S6, D9 | M | `ingestion/extract.py`, `pipeline.py` |
+| Recognise all major Indian scripts in search and extraction | D4 | M | `retrieval.py`, `ingestion/extract.py` |
+| Warn about commercial appeals, and record who reviewed each deadline rule and when | D6 | S | `diary.py`, `components/matter/TasksTab.tsx` |
+| Use the latest document version by default, and label older ones | D7 | S | `retrieval.py`, `ai/workflows.py` |
+| Select the statute version in force on a date; fix date filters for Acts | D8 | M | `routers/research.py`, `retrieval.py` |
+
+### 1B. Roles and accounts
+
+| Work | Findings | Size |
+|---|---|---|
+| One policy for who may approve events, dates and drafts; any edit to an approved draft returns it to draft | S8 | S |
+| Require edit access to add drafts; decide whether viewers may export | S9 | S |
+| Invitations that the invited person accepts; firm switcher; always keep one owner | S10, S11 | M |
+| Password reset and email verification (needs an email provider) | S4 | M |
+| Multi-factor authentication for owners and admins; shorter sessions with revocation | S4 | M |
+| Equal-time sign-in failures; throttle registration | S13 | S |
+
+### 1C. Foundations for later phases
+
+| Work | Findings | Size |
+|---|---|---|
+| `ai_jobs` table and worker support: queued, running, awaiting review, completed, failed, cancelled. Endpoints return a job id | T1, T2 | L |
+| Usage recording for every model call, with firm and user limits | S5, T7 | M |
+| PostgreSQL row-level security, with tests that use a restricted database role | S3 | M |
+| Move authority ingestion to the worker, with malware scanning | S12, T4 | M |
+| Email reminders for hearings and deadlines | - | M |
+| Lock Python dependencies; add linting, dependency scanning and basic browser tests to CI | T5, T6 | S |
+| First lawyer-reviewed evaluation set: about 50 questions from several realistic, permitted files | - | M |
+
+**Exit criteria:** every D and S finding rated high or medium is closed with a test, or accepted in writing; the suite passes on PostgreSQL; an advocate has reviewed all deadline rules; the Compose stack has been started and used end to end; the evaluation set runs with the live model.
+
+## Phase 2: Retrieval and legal research
+
+1. PostgreSQL full-text search for case documents and authorities, replacing in-memory scoring (T3).
+2. Paragraph-level chunks for judgments, sections for statutes, clauses for contracts, with stable references.
+3. Statute, version and provision tables with effective dates and amendment source.
+4. Embeddings in pgvector, combined with keyword results. Keep only if the evaluation set shows better recall.
+5. Reranking and query expansion, on the same condition.
+6. Citation parsing (neutral, SCC, AIR) that resolves to an authority in the corpus or is marked unresolved.
+7. Links between judgments (followed, distinguished, overruled), shown only with a source and verification status.
+8. Judgment summaries, saved conversations and follow-up questions.
+
+**Needs a decision first:** which practice area and courts to cover, and which sources may be used commercially.
+
+**Exit criteria:** measured improvement over the Phase 1 baseline; no fabricated citations in the evaluation set; the interface states what the corpus covers and when it was updated.
+
+## Phase 3: Evidence intelligence
+
+1. Tables for facts, evidence items and the links between them (supports, contradicts, mentions), each with document, page, quotation and review status.
+2. Fact extraction as a background job, reusing the evidence pack and validation.
+3. Evidence matrix: allegations down the side, documents across, gaps visible.
+4. Statement comparison across pleadings, notices, replies and witness statements.
+5. Review of each finding individually; approved facts become available to drafting.
+
+Findings are worded as possible inconsistencies. Vidhi never concludes fraud, perjury or misconduct.
+
+**Exit criteria:** precision and recall of contradiction flags measured on advocate-labelled files; every cell in the matrix opens its source page.
+
+## Phase 4: Drafting
+
+1. Draft versions, with comparison between any two (reusing `compare.py`).
+2. Templates per firm, starting with legal notice, reply to notice, and one application type chosen with pilot advocates.
+3. Generation from approved facts and verified authorities only. Missing details become visible placeholders.
+4. Citation check repeated after each edit and before approval.
+5. Formatted Word output, then PDF.
+
+**Exit criteria:** no unsupported fact enters a draft unmarked; advocates report that editing takes less time than drafting from scratch.
+
+## Phase 5: Client intake
+
+1. Client records linked to matters; parties moved from JSON to a table, with existing data migrated.
+2. Intake form completed by chamber staff. A client-facing form comes later, after a security review.
+3. Extraction of dates, people, events, possible issues and missing information, all for review.
+4. Conflict-of-interest check against existing clients and parties.
+5. Conversion of an approved intake into a matter without retyping.
+
+**Exit criteria:** an approved intake produces a complete matter; nothing in the report reads as legal advice.
+
+## Phase 6: CourtWatch
+
+1. Court orders as records, linked to hearings, directions and tasks.
+2. Directions extracted from orders as suggested tasks.
+3. An "externally verified" origin showing source and time of last update.
+4. One permitted court data source, behind an adapter, for the pilot courts.
+5. Notification when a listing changes, with failures of the feed shown clearly.
+
+**Needs a decision first:** a lawful and reliable court data source. If there is none, the manual workflow and uploaded orders remain the product.
+
+**Exit criteria:** missed-update rate measured against official listings; no feed is described as real time unless it is.
+
+## Phase 7: AI orchestration
+
+By this point each specialist exists as a typed workflow running as a job. This phase adds:
+
+1. A router that selects a workflow from a request made in the assistant.
+2. Multi-step plans for requests that need several workflows, such as facts, then research, then a draft.
+3. Approval steps that pause a plan until a lawyer decides.
+4. A verification step combining code checks with model review. The model may raise doubts; it may not certify.
+
+Choose between extending the job table and adopting LangGraph here, based on how complex the real plans are.
+
+**Exit criteria:** every step is recorded with inputs, sources, cost and approver; no workflow can reach data its user cannot.
+
+## Phase 8: Production readiness
+
+1. Independent security test, including cross-firm access and prompt injection.
+2. Load test on realistic matters and corpus size.
+3. Backup, point-in-time recovery and a rehearsed restore.
+4. Tracing, alerts and an incident runbook.
+5. Retention and deletion policies; tamper-evident audit log (S14).
+6. Pilot with 5 to 10 advocates, measuring time saved, corrections, citation errors and willingness to pay.
+
+A small pilot using synthetic or fully anonymised files can start after Phase 1. Live client files should wait for the security test, restore rehearsal, provider terms and counsel's review.
+
+## Decisions needed from the founder
+
+| Decision | Needed before |
+|---|---|
+| An advocate to review deadline rules and evaluation questions | Phase 1 exit |
+| Whether view-only users may export a matter | 1B |
+| Email provider | 1B password reset, 1C reminders |
+| AI usage limits per user and firm | 1C |
+| Pilot practice area and courts | Phase 2 |
+| Rights to use each legal source commercially | Phase 2 |
+| Data region and AI provider terms | Live client files |
+
+## Next step
+
+The first batch of 1A is done: download filenames, quarantined files in exports, chronology regeneration, prompt escaping and platform-admin rights. Regression tests are in `backend/tests/test_phase1_fixes.py`.
+
+Next in 1A: citation validation (D1), Indian scripts (D4), document limits (S6, D9) and document versions (D7). The deadline warning (D6) should follow as soon as an advocate has confirmed the wording.

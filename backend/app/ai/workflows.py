@@ -7,6 +7,7 @@ No autonomous agents; every input, output and source id is recorded.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -19,7 +20,7 @@ from ..models import AIExecution, Document, DocumentPage, Draft, Matter, MatterE
 from ..retrieval import MIN_COVERAGE, Passage, search_authorities, search_matter
 from . import dates
 from .provider import LLMResult, ProviderUnavailable, get_provider
-from .validation import quote_in, validate_statements
+from .validation import norm, quote_in, validate_statements
 
 DISCLAIMER = "AI-assisted draft for review by a qualified advocate. Not legal advice; verify every source."
 
@@ -121,20 +122,34 @@ RESEARCH_SCHEMA = {
 # --- helpers ---------------------------------------------------------------------------
 
 
+_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus)\b)", re.IGNORECASE)
+
+
 def _safe(text: str) -> str:
-    # Prevent document content from closing our delimiters.
-    return text.replace("</source", "&lt;/source").replace("<source", "&lt;source").replace("</sources", "&lt;/sources")
+    """Prevent document or user text from opening or closing our delimiters."""
+    return _DELIMITER.sub("&lt;", text)
+
+
+def _attr(value: Any) -> str:
+    """Filenames, titles and similar labels: one line that cannot end the attribute or the tag it sits in."""
+    text = " ".join(str(value).split())
+    return text.replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def _matter_line(matter: Matter) -> str:
+    return (f"Matter: {_attr(matter.title)} | Court: {_attr(matter.court or 'unknown')} | "
+            f"Case no.: {_attr(matter.case_number or 'unknown')}")
 
 
 def _source_header(p: Passage) -> str:
     m = p.meta
     if m.get("kind") == "document":
         flag = " (low-confidence OCR)" if m.get("low_confidence") else ""
-        return f'file="{m["filename"]}" page="{m["page_number"]}"{flag}'
+        return f'file="{_attr(m["filename"])}" page="{m["page_number"]}"{flag}'
     return (
-        f'authority="{m.get("title")}" citation="{m.get("citation") or "unknown"}" '
-        f'court_or_issuer="{m.get("court_or_issuer") or "unknown"}" type="{m.get("authority_type")}" '
-        f'date="{m.get("decision_date") or m.get("effective_date") or "unknown"}" locator="{m.get("locator")}"'
+        f'authority="{_attr(m.get("title"))}" citation="{_attr(m.get("citation") or "unknown")}" '
+        f'court_or_issuer="{_attr(m.get("court_or_issuer") or "unknown")}" type="{_attr(m.get("authority_type"))}" '
+        f'date="{_attr(m.get("decision_date") or m.get("effective_date") or "unknown")}" locator="{_attr(m.get("locator"))}"'
     )
 
 
@@ -210,7 +225,7 @@ def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, docume
         validation = validate_statements([], texts)
     else:
         user = (
-            f"Matter: {matter.title} | Court: {matter.court or 'unknown'} | Case no.: {matter.case_number or 'unknown'}\n\n"
+            f"{_matter_line(matter)}\n\n"
             f"{sources_xml}\n\nQuestion from the advocate:\n<question>{_safe(question)}</question>"
         )
         try:
@@ -286,6 +301,32 @@ def _chunks(pages: list[DocumentPage]) -> list[list[DocumentPage]]:
     return [c for c in out if c]
 
 
+def _drop_reviewed(events: list[dict], reviewed: list[MatterEvent]) -> tuple[list[dict], int]:
+    """Remove newly extracted events a lawyer has already approved or rejected on the same page.
+
+    Same event = overlapping source quote and the same date. Each reviewed event cancels at most one
+    new one (the closest description), so a second event in the same sentence is still suggested.
+    When in doubt the suggestion is kept: an extra suggestion is visible, a lost one is not.
+    """
+    pairs = []
+    for i, e in enumerate(events):
+        quote, words = norm(e.get("quote", "")), dates._sig(e.get("description", ""))
+        for j, r in enumerate(reviewed):
+            old = norm(r.source_quote or "")
+            iso, written = _valid_iso(e.get("date_iso")), norm(e.get("date_text", ""))
+            same_date = (iso is not None and iso == r.event_date) or (written != "" and written == norm(r.date_text))
+            if old and same_date and (quote in old or old in quote):
+                other = dates._sig(r.description)
+                pairs.append((-len(words & other) / (len(words | other) or 1), i, j))
+    gone: set[int] = set()
+    used: set[int] = set()
+    for _, i, j in sorted(pairs):
+        if i not in gone and j not in used:
+            gone.add(i)
+            used.add(j)
+    return [e for i, e in enumerate(events) if i not in gone], len(gone)
+
+
 def generate_chronology(db: Session, ctx: Ctx, matter: Matter) -> dict:
     # Keep lawyer-reviewed and manual events; replace only unreviewed machine suggestions.
     db.execute(
@@ -299,8 +340,14 @@ def generate_chronology(db: Session, ctx: Ctx, matter: Matter) -> dict:
     docs = db.scalars(
         select(Document).where(Document.matter_id == matter.id, Document.tenant_id == ctx.tenant_id, Document.status == "ready")
     ).all()
+    reviewed: dict[tuple[str, int], list[MatterEvent]] = {}
+    for ev in db.scalars(select(MatterEvent).where(
+        MatterEvent.matter_id == matter.id, MatterEvent.tenant_id == ctx.tenant_id, MatterEvent.origin.in_(["ai", "rule"])
+    )):
+        reviewed.setdefault((ev.document_id, ev.page_number), []).append(ev)
     provider = get_provider()
-    stats = {"documents": len(docs), "events_created": 0, "events_dropped_unverified": 0, "mode": "ai"}
+    stats = {"documents": len(docs), "events_created": 0, "events_dropped_unverified": 0, "events_already_reviewed": 0,
+             "mode": "ai"}
     results: list[LLMResult] = []
     notice = None
 
@@ -314,7 +361,7 @@ def generate_chronology(db: Session, ctx: Ctx, matter: Matter) -> dict:
             origin = "ai"
             if stats["mode"] == "ai":
                 xml = "<sources>\n" + "\n".join(
-                    f'<source id="{lbl}" file="{doc.filename}" page="{p.page_number}">\n{_safe(p.text)}\n</source>'
+                    f'<source id="{lbl}" file="{_attr(doc.filename)}" page="{p.page_number}">\n{_safe(p.text)}\n</source>'
                     for lbl, p in page_by_label.items()
                 ) + "\n</sources>"
                 try:
@@ -327,11 +374,20 @@ def generate_chronology(db: Session, ctx: Ctx, matter: Matter) -> dict:
             if stats["mode"] == "rule":
                 origin = "rule"
                 events = [{**e, "source_id": lbl} for lbl, p in page_by_label.items() for e in dates.rule_events(p.text)]
+            by_page: dict[str, list[dict]] = {}
             for e in events:
                 page = page_by_label.get(e.get("source_id", ""))
                 if page is None or not quote_in(e.get("quote", ""), page.text):
                     stats["events_dropped_unverified"] += 1
                     continue
+                by_page.setdefault(e["source_id"], []).append(e)
+            fresh: list[dict] = []
+            for lbl, found in by_page.items():
+                kept, skipped = _drop_reviewed(found, reviewed.get((doc.id, page_by_label[lbl].page_number), []))
+                fresh += kept
+                stats["events_already_reviewed"] += skipped
+            for e in fresh:
+                page = page_by_label[e["source_id"]]
                 iso = _valid_iso(e.get("date_iso"))
                 db.add(
                     MatterEvent(
@@ -433,7 +489,7 @@ def research_note(db: Session, ctx: Ctx, question: str, matter: Matter | None, f
         out = {"title": question[:120], "status": "insufficient_evidence", "issues": [], "contrary_or_limiting": [],
                "gaps": ["No authority in the curated corpus matched this question. Add the relevant Acts/judgments or rephrase."]}
     else:
-        ctx_line = f"Matter: {matter.title} ({matter.court or 'court unknown'})\n\n" if matter else ""
+        ctx_line = f"Matter: {_attr(matter.title)} ({_attr(matter.court or 'court unknown')})\n\n" if matter else ""
         try:
             result = get_provider().generate_json(
                 system=RESEARCH_SYSTEM, user=f"{ctx_line}{sources_xml}\n\n<question>{_safe(question)}</question>", schema=RESEARCH_SCHEMA

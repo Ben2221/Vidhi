@@ -50,6 +50,8 @@ class User(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     # Bumped on password change; tokens carrying an older value are rejected.
     token_version: Mapped[int] = mapped_column(Integer, default=0)
+    # Set only by `python -m app.platform_admin`; registration does not prove who owns an address.
+    platform_admin_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 ROLES = ("owner", "admin", "advocate", "staff", "reviewer")

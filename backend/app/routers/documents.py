@@ -8,6 +8,7 @@ from .. import audit
 from ..config import get_settings
 from ..db import get_db
 from ..deps import Ctx, get_ctx, load_matter
+from ..downloads import content_disposition, withheld_reason
 from ..ingestion.extract import FileRejected, validate_file
 from ..ingestion.pipeline import enqueue
 from ..models import Document, DocumentPage
@@ -92,17 +93,17 @@ def get_pages(matter_id: str, document_id: str, page: int | None = Query(default
 @router.get("/{document_id}/original")
 def download_original(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = _load_doc(db, ctx, matter_id, document_id)
-    if d.scan_status == "infected":
+    withheld = withheld_reason(d)
+    if withheld == "quarantined":
         audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.download", resource_type="document",
                      resource_id=d.id, outcome="denied", detail={"reason": "quarantined"})
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This file was quarantined by the malware scanner and cannot be downloaded")
-    if d.scan_status == "pending" and get_settings().malware_scanner not in ("", "none"):
+    if withheld == "not_scanned":
         raise HTTPException(status.HTTP_409_CONFLICT, "This file has not been scanned for malware yet")
     data = get_store().get(d.storage_key)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.download", resource_type="document", resource_id=d.id)
-    safe = d.filename.replace('"', "")
     return Response(content=data, media_type=d.content_type,
-                    headers={"Content-Disposition": f'inline; filename="{safe}"', "X-Content-SHA256": d.sha256})
+                    headers={"Content-Disposition": content_disposition(d.filename, inline=True), "X-Content-SHA256": d.sha256})
 
 
 @router.post("/{document_id}/retry", response_model=DocumentOut)

@@ -53,6 +53,8 @@ backend/   FastAPI modular monolith
     models.py           system of record (SQLAlchemy): tenants, matters, documents, pages,
                         events, tasks, AI executions, drafts, legal sources/authorities, audit
     deps.py             auth context; tenant filter + matter authorization (runs before retrieval)
+    downloads.py        safe download names; keeps quarantined files from leaving
+    platform_admin.py   command to confirm or revoke platform admins
     storage.py          content-addressed immutable object store (local FS; swap for S3)
     ingestion/          validation -> extraction/OCR -> classification -> page rows
     retrieval.py        BM25 lexical retrieval over page passages and authority passages
@@ -87,6 +89,16 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 API docs: http://localhost:8000/docs
+
+### Platform admins
+
+Platform admins manage the shared legal corpus and source registry. List their addresses in `VIDHI_PLATFORM_ADMINS`, register each account, then confirm it once on the server:
+
+```bash
+python -m app.platform_admin grant admin@example.in      # docker compose exec api python -m app.platform_admin grant ...
+```
+
+Listing an address is not enough, because registration does not verify who owns it. The command shows which account and firm registered the address before you confirm. When upgrading an existing deployment, run it once for each current platform admin; until then they lose access to corpus management. `revoke` removes the rights.
 
 ### Claude credentials
 
