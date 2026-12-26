@@ -114,15 +114,15 @@ Findings are worded as possible inconsistencies. Vidhi never concludes fraud, pe
 
 ## Phase 6: CourtWatch
 
-1. Court orders as records, linked to hearings, directions and tasks.
-2. Directions extracted from orders as suggested tasks.
-3. An "externally verified" origin showing source and time of last update.
-4. One permitted court data source, behind an adapter, for the pilot courts.
-5. Notification when a listing changes, with failures of the feed shown clearly.
+1. Done: court orders as records, linked to hearings, directions and tasks.
+2. Done: directions extracted from orders as suggested tasks, each with its quotation. Without a model a rule finds them.
+3. Done: dates taken from a source show its name and the time it was produced, and stay suggestions until a person confirms them.
+4. Partly done: an adapter that reads a JSON file which the operator obtains lawfully. It is off by default and will not start without a source name and the date its terms were checked. No real court source is connected, and Vidhi does not collect data from court websites.
+5. Done: notifications in the application and in the daily e-mail when a listing changes. A source that fails, is out of date or does not list the case is shown as such.
 
 **Needs a decision first:** a lawful and reliable court data source. If there is none, the manual workflow and uploaded orders remain the product.
 
-**Exit criteria:** missed-update rate measured against official listings; no feed is described as real time unless it is.
+**Exit criteria:** missed-update rate measured against official listings (not possible until a real source exists); no feed is described as real time unless it is.
 
 ## Phase 7: AI orchestration
 

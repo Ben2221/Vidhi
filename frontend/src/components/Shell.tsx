@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
+import NoticeCount from "@/components/NoticeCount";
 import { api, getToken, setToken, type Me } from "@/lib/api";
 
 const MeContext = createContext<Me | null>(null);
@@ -54,6 +55,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Link href="/clients">Clients</Link>
           <Link href="/research">Legal research</Link>
           <Link href="/drafts">Drafts</Link>
+          <NoticeCount />
           {(me.role === "owner" || me.role === "admin" || me.is_platform_admin) && <Link href="/admin">Administration</Link>}
         </nav>
         {firms.length > 1 && (

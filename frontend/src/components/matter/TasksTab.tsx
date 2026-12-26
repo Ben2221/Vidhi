@@ -2,8 +2,17 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import CourtOrders from "@/components/matter/CourtOrders";
+import CourtSource from "@/components/matter/CourtSource";
 import { useMe } from "@/components/Shell";
-import { api, ApiError, place, todayInIndia, type DeadlineResult, type Access, type LimitationRule, type Task } from "@/lib/api";
+import { api, ApiError, inIndia, place, todayInIndia, type DeadlineResult, type Access, type LimitationRule, type Task } from "@/lib/api";
+
+/** Where a date came from. A date that a person typed is not marked as checked by anyone. */
+function Origin({ t }: { t: Task }) {
+  if (t.source_name)
+    return <div className="small muted">{t.origin === "court_source" ? "From" : "Same date in"} {t.source_name}{t.source_as_of && `, data of ${inIndia(t.source_as_of)}`}. Not confirmed by the court.</div>;
+  return <div className="small muted">{{ manual: "Entered by hand", order_scan: "Read from a document", calculator: "Computed", direction: "Direction in an order", court_source: "" }[t.origin]}</div>;
+}
 
 const KIND_BADGE: Record<string, string> = { hearing: "", deadline: "bad", task: "ok" };
 
@@ -83,6 +92,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
         </form>
       )}
       {scanMsg && <div className="notice">{scanMsg}</div>}
+      <CourtSource matterId={matterId} canEdit={canEdit} onChecked={load} />
 
       {suggested.length > 0 && (
         <div className="panel">
@@ -92,7 +102,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
               <div key={t.id} className="statement">
                 <div className="row">
                   <span className="badge warn">suggested</span>
-                  <strong>{t.due_date}</strong> <span>{t.title}</span>
+                  <strong>{t.due_date ?? "No date"}</strong> <span>{t.title}</span>
                   <span className="grow" />
                   {sourceLink(matterId, t) && <Link href={sourceLink(matterId, t)!}>Open source, {place(t.document_name, t.page_number)}</Link>}
                   {canEdit && canApprove && (
@@ -102,7 +112,12 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                     </>
                   )}
                 </div>
-                {t.source_quote && <div className="quote">{t.source_quote}</div>}
+                {t.source_quote && t.source_quote !== t.title && <div className="quote">{t.source_quote}</div>}
+                {t.basis && <div className="small muted" style={{ whiteSpace: "pre-wrap" }}>{t.basis}</div>}
+                <Origin t={t} />
+                {canEdit && !t.due_date && (
+                  <label className="row small" style={{ gap: 6 }}>Date <input type="date" style={{ width: 160 }} onChange={(e) => e.target.value && patch(t.id, { due_date: e.target.value })} /></label>
+                )}
               </div>
             ))}
           </div>
@@ -137,6 +152,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                       </details>
                     )}
                     {sourceLink(matterId, t) && <div className="small"><Link href={sourceLink(matterId, t)!}>Source, {place(t.document_name, t.page_number)}</Link></div>}
+                    <Origin t={t} />
                     {outcomeFor === t.id && <OutcomeForm matterId={matterId} task={t} onDone={() => { setOutcomeFor(null); load(); }} onError={setError} />}
                   </td>
                   <td>
@@ -165,6 +181,8 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
           </tbody>
         </table>
       </div>
+
+      <CourtOrders matterId={matterId} canEdit={canEdit} hearings={tasks.filter((t) => t.kind === "hearing" && t.review_status === "approved")} onRead={load} />
 
       {canEdit && <DeadlineCalculator matterId={matterId} onCreated={load} />}
 

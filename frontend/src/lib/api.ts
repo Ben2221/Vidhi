@@ -286,7 +286,10 @@ export type Task = {
   due_date: string | null;
   status: string;
   notes: string | null;
-  origin: "manual" | "order_scan" | "calculator";
+  origin: "manual" | "order_scan" | "calculator" | "direction" | "court_source";
+  order_id: string | null;
+  source_name: string | null;
+  source_as_of: string | null;
   review_status: "suggested" | "approved" | "rejected";
   document_id: string | null;
   document_name: string | null;
@@ -463,3 +466,32 @@ export function parseParties(text: string, before: Party[] = []): Party[] {
 }
 export const writeParties = (parties: Party[]) => parties.map((p) => (p.role ? `${p.name} - ${p.role}` : p.name)).join("\n");
 export const todayInIndia = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+export type CourtOrder = {
+  id: string;
+  title: string;
+  order_date: string | null;
+  date_confirmed: boolean;
+  document_id: string | null;
+  document_name: string | null;
+  hearing_id: string | null;
+  judge: string | null;
+  notes: string | null;
+  origin: "manual" | "document" | "court_source";
+  source_name: string | null;
+  source_as_of: string | null;
+};
+export type CourtWatch = {
+  available: boolean;
+  source: string | null;
+  enabled: boolean;
+  ready: boolean;
+  last_tried_at: string | null;
+  last_ok_at: string | null;
+  last_error: string | null;
+  found: boolean | null;
+  as_of: string | null;
+  listing: { next_date?: string | null; purpose?: string | null; status?: string | null };
+};
+export type Notice = { id: string; matter_id: string; matter_title: string | null; kind: string; text: string; read_at: string | null; created_at: string };
+export const inIndia = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });

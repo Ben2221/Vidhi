@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from . import audit
 from .ai import evidence, judgments
+from .ai.directions import extract as read_directions
 from .ai.documents import write_document
 from .ai.drafting import case_review
 from .ai.intake import extract as extract_intake
@@ -17,7 +18,7 @@ from .ai.provider import ProviderUnavailable
 from .ai.workflows import answer_question, generate_chronology, research_note
 from .deps import Ctx, load_matter
 from .ingestion.authorities import ingest_authority
-from .models import Conversation, Document, DraftTemplate, Intake, Job, LegalAuthority
+from .models import Conversation, CourtOrder, Document, DraftTemplate, Intake, Job, LegalAuthority
 from .templates import BUILT_IN, Template
 
 RESEARCH_FILTERS = ("authority_type", "court", "date_from", "date_to", "as_of")
@@ -141,6 +142,18 @@ def statement_comparison(db: Session, ctx: Ctx, matter_id: str, params: dict[str
     return r
 
 
+def directions(db: Session, ctx: Ctx, matter_id: str, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    m = load_matter(db, ctx, matter_id, write=True)
+    order = db.scalar(select(CourtOrder).where(CourtOrder.id == params["order_id"], CourtOrder.matter_id == m.id, CourtOrder.tenant_id == ctx.tenant_id))
+    if order is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
+    if order.document_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Attach the document of the order first")
+    r = read_directions(db, ctx, m, order, progress)
+    _audit(db, ctx, "ai.directions", "court_order", order.id, created=r["created"], mode=r["mode"])
+    return r
+
+
 def intake(db: Session, ctx: Ctx, matter_id: str | None, params: dict[str, Any], progress=None) -> dict[str, Any]:
     row = load_intake(db, ctx, params["intake_id"], write=True)
     r = extract_intake(db, ctx, row)
@@ -171,6 +184,7 @@ HANDLERS = {
     "chronology": _ai(chronology),
     "case_review": _ai(review),
     "research_note": _ai(research),
+    "directions": _ai(directions),
     "document": _ai(document),
     "facts": _ai(facts),
     "evidence_map": _ai(evidence_map),

@@ -49,7 +49,9 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Evidence: facts stated by each side with their source, links to documents that support or contradict them, a matrix that shows gaps, and comparison of statements; each item reviewed on its own | Done |
 | Document drafting: nine built-in templates and firm templates, filled from approved facts and chosen authorities; versions with comparison; checks before approval; Word, clean copy, print to PDF | Done (built-in templates need an advocate's review) |
 | Clients and enquiries: intake form, review of what the client said, conflict check by name, intake report, conversion to a matter; parties, notes, activity, responsible person and assigned tasks | Done |
-| Vector retrieval, SSO, client portal, court-status feeds | Not built yet (later roadmap phases) |
+| Court orders: records linked to hearings and tasks, directions read from an order as suggested tasks | Done |
+| Court data source: compares the diary with a file of listings, suggests changes and notifies the people on the matter | Built; off by default, and no real court source is connected |
+| Vector retrieval, SSO, client portal, live court-status feed | Not built yet |
 
 ## Architecture
 
@@ -76,6 +78,8 @@ backend/   FastAPI modular monolith
     drafts.py           versions, checks before approval, clean copy
     ai/documents.py     documents written from templates
     ai/evidence.py      facts, evidence links, matrix, statement comparison
+    courtwatch.py       compares the diary with a permitted court data source; notifications
+    ai/directions.py    what a court order directs, by whom and by when
     ai/judgments.py     judgment summaries and comparisons
     ai/validation.py    deterministic citation verification
     routers/            HTTP API under /api
@@ -164,6 +168,10 @@ Every model call is recorded with its tokens. By default one user can use 2 mill
 ### Reminders
 
 Users can ask for a daily e-mail of hearings and deadlines on their Account page. It needs `VIDHI_MAIL_BACKEND=smtp`. Treat it as a convenience: it does not replace the court's cause list or the chambers' own diary.
+
+### Court data source
+
+Off by default. Vidhi does not read court websites. If you hold listings that you are permitted to use, for example from a licensed provider, write them to a JSON file (the format is described in `app/courtwatch.py`) and set `VIDHI_COURT_SOURCE=file` with `VIDHI_COURT_SOURCE_NAME`, `VIDHI_COURT_SOURCE_PATH` and `VIDHI_COURT_SOURCE_TERMS_REVIEWED_ON`, the date someone checked the terms of use. The worker then compares it every few hours with each matter that has this switched on. Differences are suggestions with the source's name and time beside them; the official cause list remains the authority.
 
 ### Docker Compose (PostgreSQL, Redis, ClamAV, API, worker, web)
 

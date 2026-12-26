@@ -282,3 +282,28 @@ test("enquiry: read the statement, review, check conflicts, create the matter", 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved")).toBeVisible();
 });
+
+test("court: an order from a document, its directions, and an honest source status", async ({ page }) => {
+  await register(page);
+  await newMatter(page, "A v. B");
+  await tab(page, "Documents");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "order.pdf", mimeType: "application/pdf",
+    buffer: pdf([["IN THE SAMPLE COURT", "Coram: Hon'ble Judge", "Order dated 5 March 2030", "1. Heard counsel.", "2. The defendant shall file a reply within four weeks from today."]]),
+  });
+  await expect(page.getByText("ready", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await tab(page, "Diary");
+  await expect(page.getByText("No court data source is connected.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Find orders in documents" }).click();
+  const order = page.getByTestId("order");
+  await expect(order.getByText("check the date")).toBeVisible();
+  await order.getByRole("button", { name: "Date is right" }).click();
+  await expect(order.getByText("check the date")).toHaveCount(0);
+  await order.getByRole("button", { name: "Read directions" }).click();
+  await expect(page.getByText("1 direction found.", { exact: false })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("4 weeks from the order of 05.03.2030", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("row", { name: /shall file a reply/ })).toContainText("2030-04-02");
+  await page.getByRole("link", { name: "Notifications" }).click();
+  await expect(page.getByText("Nothing yet.")).toBeVisible();
+});

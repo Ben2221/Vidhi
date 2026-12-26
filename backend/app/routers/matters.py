@@ -13,9 +13,9 @@ from .. import audit
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, can_open, firm_policy, get_ctx, load_matter, matter_permission
 from ..downloads import content_disposition, safe_filename, withheld_reason
-from ..models import AuditEvent, Client, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Task, User
+from ..models import AuditEvent, Client, CourtOrder, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Task, User
 from ..retrieval import search_matter
-from ..schemas import AccessIn, AccessOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch, NoteIn, NoteOut, PartyIn
+from ..schemas import AccessIn, AccessOut, CourtOrderOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch, NoteIn, NoteOut, PartyIn
 from ..storage import get_store
 
 router = APIRouter(prefix="/matters", tags=["matters"])
@@ -279,6 +279,8 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
             "facts": [FactOut.model_validate(x).model_dump(mode="json") for x in facts],
             "links": [EvidenceLinkOut.model_validate(x).model_dump(mode="json") for x in links],
             "findings": [FindingOut.model_validate(x).model_dump(mode="json") for x in findings]}, ensure_ascii=False, indent=1))
+        orders = db.scalars(select(CourtOrder).where(CourtOrder.matter_id == m.id)).all()
+        zf.writestr("orders.json", json.dumps([CourtOrderOut.model_validate(x).model_dump(mode="json") for x in orders], ensure_ascii=False, indent=1))
         notes = db.scalars(select(MatterNote).where(MatterNote.matter_id == m.id).order_by(MatterNote.created_at)).all()
         zf.writestr("notes.json", json.dumps([NoteOut.model_validate(x).model_dump(mode="json") for x in notes], ensure_ascii=False, indent=1))
         for dr in db.scalars(select(Draft).where(Draft.matter_id == m.id)).all():

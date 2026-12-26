@@ -18,7 +18,7 @@ from ..config import get_settings
 from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_tenant_admin
 from ..diary import DISCLAIMER, RULES, compute, scan_hearings, to_ics
 from ..mailer import get_mailer
-from ..models import CourtHoliday, Document, DocumentPage, Matter, Membership, MatterEvent, Task
+from ..models import CourtHoliday, CourtOrder, Document, DocumentPage, Matter, Membership, MatterEvent, Task
 from ..schemas import CalendarFeedIn, DeadlineIn, HearingOutcomeIn, HolidayImportIn, HolidayIn, HolidayOut, RemindersIn, TaskOut
 
 router = APIRouter(tags=["diary"])
@@ -86,6 +86,7 @@ def scan_orders(matter_id: str, include_past: bool = False, on: str | None = Non
     docs = db.scalars(select(Document).where(Document.matter_id == m.id, Document.tenant_id == ctx.tenant_id,
                                              Document.status == "ready")).all()
     created: list[Task] = []
+    orders = {o.document_id: o.id for o in db.scalars(select(CourtOrder).where(CourtOrder.matter_id == m.id, CourtOrder.document_id.is_not(None)))}
     for d in sorted(docs, key=lambda d: d.created_at):
         pages = db.scalars(select(DocumentPage).where(DocumentPage.document_id == d.id)
                            .order_by(DocumentPage.page_number)).all()
@@ -96,7 +97,7 @@ def scan_orders(matter_id: str, include_past: bool = False, on: str | None = Non
                 known.add(h.date_iso)
                 t = Task(tenant_id=ctx.tenant_id, matter_id=m.id, kind="hearing", created_by=ctx.user_id,
                          title=h.purpose.capitalize() if h.purpose else "Hearing", due_date=h.date_iso,
-                         origin="order_scan", review_status="suggested", document_id=d.id, page_number=p.page_number,
+                         origin="order_scan", review_status="suggested", document_id=d.id, page_number=p.page_number, order_id=orders.get(d.id),
                          source_quote=h.quote)
                 db.add(t)
                 created.append(t)

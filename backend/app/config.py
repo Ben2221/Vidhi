@@ -99,6 +99,14 @@ class Settings(BaseSettings):
     jobs_per_firm: int = 3  # jobs one firm may have running at the same time
     job_stale_minutes: int = 25  # longer than the slowest single model call, with its retries
 
+    # Court data: "off", or "file" for a JSON file from a source you are permitted to use (format in courtwatch.py).
+    court_source: str = "off"
+    court_source_name: str = ""  # shown beside every date taken from it
+    court_source_path: str = ""
+    court_source_terms_reviewed_on: str = ""  # YYYY-MM-DD: when someone checked that this use is permitted
+    court_source_max_age_hours: int = 36
+    court_source_interval_hours: int = 6
+
     retrieval_top_k: int = 8
     # Extra model calls to widen or reorder search results: "off" or "model". Measure with app.evals.run first.
     query_expansion: str = "off"
@@ -122,6 +130,10 @@ def get_settings() -> Settings:
         raise RuntimeError("VIDHI_MAIL_BACKEND=log writes sign-in links to the log; use smtp or none in production")
     if s.require_verified_email and s.mail_backend == "none":
         raise RuntimeError("VIDHI_REQUIRE_VERIFIED_EMAIL needs VIDHI_MAIL_BACKEND")
+    if s.court_source not in ("off", "file"):
+        raise RuntimeError("VIDHI_COURT_SOURCE must be off or file")
+    if s.court_source != "off" and not (s.court_source_name and s.court_source_path and s.court_source_terms_reviewed_on):
+        raise RuntimeError("VIDHI_COURT_SOURCE needs VIDHI_COURT_SOURCE_NAME, _PATH and _TERMS_REVIEWED_ON (the date its terms of use were checked)")
     if not s.jwt_secret:
         if s.env == "prod":
             raise RuntimeError("VIDHI_JWT_SECRET must be set in production")

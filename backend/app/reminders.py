@@ -7,7 +7,7 @@ person's row is claimed before sending, so several workers never send the same m
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
@@ -17,7 +17,7 @@ from .config import get_settings
 from .db import bind_tenant, system_session
 from .deps import Ctx, accessible_matter_ids
 from .mailer import Mail, deliver, get_mailer
-from .models import Matter, Membership, Task, Tenant, User
+from .models import Matter, Membership, Notification, Task, Tenant, User
 
 log = logging.getLogger("vidhi.reminders")
 SEND_FROM_HOUR = 7
@@ -48,14 +48,23 @@ def digest(db: Session, ctx: Ctx, detail: str, today: date) -> str | None:
     parts = [("Overdue, or waiting for an outcome", [x for x in items if x[0].due_date < iso]),
              ("Today", [x for x in items if x[0].due_date == iso]),
              (f"Next {DAYS_AHEAD} days", [x for x in items if x[0].due_date > iso])]
-    if not items:
+    news = db.scalars(select(Notification).where(Notification.user_id == ctx.user_id, Notification.tenant_id == ctx.tenant_id, Notification.read_at.is_(None),
+                                                 Notification.created_at > datetime.now(timezone.utc) - timedelta(days=1))
+                      .order_by(Notification.created_at)).all()
+    ids = accessible_matter_ids(db, ctx)
+    news = [n for n in news if ids is None or n.matter_id in ids]
+    if not items and not news:
         return None
     lines = []
+    if news and detail == "full":
+        lines += ["New from the court data source (check the court's own cause list):", *(f"  {n.matter_title}: {n.text}" for n in news), ""]
+    elif news:
+        lines += [f"{len(news)} new message(s) from the court data source. Open Vidhi to read them.", ""]
     for title, rows in parts:
         if rows:
             lines += [title + ":", *(_line(t, m, detail) for t, m in rows), ""]
     lines += [f"Open the diary: {get_settings().public_web_url.rstrip('/')}/board", "",
-              "Vidhi lists what your firm has entered or approved. It does not check court cause lists.",
+              "Vidhi lists what your firm has entered or approved. It does not replace the court's own cause list.",
               "Change or stop this message on your Account page."]
     return "\n".join(lines)
 

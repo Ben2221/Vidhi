@@ -541,8 +541,68 @@ class TaskOut(ORM):
     page_number: int | None
     source_quote: str | None
     basis: str | None
+    order_id: str | None = None
+    source_name: str | None = None
+    source_as_of: datetime | None = None
     outcome: str | None
     completed_at: datetime | None
+    created_at: datetime
+
+
+class CourtOrderIn(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    order_date: str | None = None
+    document_id: str | None = None
+    hearing_id: str | None = None
+    judge: str | None = Field(default=None, max_length=300)
+    notes: str | None = Field(default=None, max_length=5000)
+
+    _day = field_validator("order_date")(classmethod(lambda cls, v: _iso_or_none(v)))
+
+
+class CourtOrderPatch(CourtOrderIn):
+    title: str = Field(default="", min_length=1, max_length=300)
+
+
+class CourtOrderOut(ORM):
+    id: str
+    title: str
+    order_date: str | None
+    date_confirmed: bool
+    document_id: str | None
+    document_name: str | None
+    hearing_id: str | None
+    judge: str | None
+    notes: str | None
+    origin: str
+    source_name: str | None
+    source_as_of: datetime | None
+
+
+class WatchIn(BaseModel):
+    enabled: bool
+
+
+class WatchOut(BaseModel):
+    available: bool
+    source: str | None
+    enabled: bool
+    ready: bool  # the matter has a court and a case number
+    last_tried_at: datetime | None = None
+    last_ok_at: datetime | None = None
+    last_error: str | None = None
+    found: bool | None = None
+    as_of: datetime | None = None
+    listing: dict[str, Any] = {}
+
+
+class NotificationOut(ORM):
+    id: str
+    matter_id: str
+    matter_title: str | None
+    kind: str
+    text: str
+    read_at: datetime | None
     created_at: datetime
 
 

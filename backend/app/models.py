@@ -10,12 +10,22 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, select
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, TypeDecorator, UniqueConstraint, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_column, relationship
 
 
 def new_id() -> str:
     return uuid.uuid4().hex
+
+
+class UtcDateTime(TypeDecorator):
+    """SQLite drops the time zone. Put UTC back, so that a browser does not read the time as local."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
 
 
 def utcnow() -> datetime:
@@ -27,7 +37,7 @@ class Base(DeclarativeBase):
 
 
 class TimestampMixin:
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 # --- Tenancy & identity ---------------------------------------------------------------
@@ -52,10 +62,10 @@ class User(TimestampMixin, Base):
     token_version: Mapped[int] = mapped_column(Integer, default=0)
     # Set only by `python -m app.platform_admin`; registration does not prove who owns an address.
     platform_admin_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
-    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    email_verified_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # Authenticator app. The secret is encrypted; it counts only once mfa_enabled_at is set.
     mfa_secret: Mapped[str | None] = mapped_column(String(300))
-    mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    mfa_enabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     mfa_last_step: Mapped[int | None] = mapped_column(Integer)  # the last code used, so it cannot be replayed
     mfa_recovery: Mapped[list[Any]] = mapped_column(default=list)  # hashes of unused recovery codes
 
@@ -66,9 +76,9 @@ class UserSession(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)  # the open firm
     client: Mapped[str] = mapped_column(String(200), default="")  # browser description, shown to the user
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class UserToken(TimestampMixin, Base):
@@ -79,8 +89,8 @@ class UserToken(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     purpose: Mapped[str] = mapped_column(String(10))  # reset | verify
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class Invitation(TimestampMixin, Base):
@@ -94,9 +104,9 @@ class Invitation(TimestampMixin, Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     emailed: Mapped[bool] = mapped_column(Boolean, default=False)  # so accepting proves the address
     invited_by: Mapped[str] = mapped_column(String(32))
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    accepted_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 ROLES = ("owner", "admin", "advocate", "staff", "reviewer")
@@ -113,7 +123,7 @@ class Membership(TimestampMixin, Base):
     # Calendar subscription: only a hash of the secret feed token is stored.
     calendar_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     calendar_detail: Mapped[str] = mapped_column(String(10), default="minimal")  # minimal | full
-    calendar_token_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    calendar_token_created_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     # Daily e-mail of hearings and deadlines.
     reminders: Mapped[str] = mapped_column(String(10), default="off")  # off | minimal | full
     reminder_sent_on: Mapped[str | None] = mapped_column(String(10))  # date in India
@@ -137,7 +147,7 @@ class Matter(TimestampMixin, Base):
     tags: Mapped[list[Any]] = mapped_column(default=list)
     lead_id: Mapped[str | None] = mapped_column(String(32))  # the person responsible for the matter
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
     parties: Mapped[list[Party]] = relationship(order_by="Party.seq", cascade="all, delete-orphan", lazy="selectin", passive_deletes=True)
 
 
@@ -154,7 +164,7 @@ class Client(TimestampMixin, Base):
     address: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str] = mapped_column(String(32))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
 
 class Party(TimestampMixin, Base):
@@ -177,7 +187,7 @@ class MatterNote(TimestampMixin, Base):
     matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
     author_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     text: Mapped[str] = mapped_column(Text)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
     author_name: Mapped[str | None] = column_property(select(User.name).where(User.id == author_id).correlate_except(User).scalar_subquery())
 
 
@@ -198,7 +208,7 @@ class Intake(TimestampMixin, Base):
     ai_execution_id: Mapped[str | None] = mapped_column(String(32))
     reviewed_by: Mapped[str | None] = mapped_column(String(32))
     created_by: Mapped[str] = mapped_column(String(32))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
 
 class MatterAccess(TimestampMixin, Base):
@@ -210,7 +220,7 @@ class MatterAccess(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     permission: Mapped[str] = mapped_column(String(10), default="edit")  # view | edit | owner
     granted_by: Mapped[str | None] = mapped_column(String(32))
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 # --- Documents -------------------------------------------------------------------------
@@ -238,12 +248,12 @@ class Document(TimestampMixin, Base):
     parser_version: Mapped[str | None] = mapped_column(String(60))
     extracted_metadata: Mapped[dict[str, Any]] = mapped_column(default=dict)
     uploaded_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
-    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when a worker took the job
-    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # retry backoff
+    processed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    claimed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # when a worker took the job
+    next_attempt_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # retry backoff
     scan_status: Mapped[str] = mapped_column(String(12), default="pending")  # pending|clean|infected|skipped
     scan_detail: Mapped[str | None] = mapped_column(String(200))  # signature name when infected
-    scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scanned_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     index_version: Mapped[int] = mapped_column(Integer, default=0)  # indexing.INDEX_VERSION its passages were built with
 
 
@@ -315,17 +325,70 @@ class Task(TimestampMixin, Base):
     created_by: Mapped[str] = mapped_column(String(32))
     # Where the date came from. Anything not entered by a person starts as "suggested" and
     # stays off the board and calendar until a lawyer approves it.
-    origin: Mapped[str] = mapped_column(String(12), default="manual")  # manual | order_scan | calculator
+    origin: Mapped[str] = mapped_column(String(12), default="manual")  # manual | order_scan | calculator | direction | court_source
     review_status: Mapped[str] = mapped_column(String(12), default="approved")  # suggested | approved | rejected
     document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
     page_number: Mapped[int | None] = mapped_column(Integer)
     source_quote: Mapped[str | None] = mapped_column(Text)
     basis: Mapped[str | None] = mapped_column(Text)  # how a computed deadline was worked out
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("court_orders.id", ondelete="SET NULL", name="fk_tasks_order"), index=True)
+    # The last time an outside source stated the same date. Not a confirmation by the court.
+    source_name: Mapped[str | None] = mapped_column(String(200))
+    source_as_of: Mapped[datetime | None] = mapped_column(UtcDateTime)
     outcome: Mapped[str | None] = mapped_column(Text)  # what happened at a hearing
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     owner_name: Mapped[str | None] = column_property(select(User.name).where(User.id == owner_id).correlate_except(User).scalar_subquery())
     document_name: Mapped[str | None] = column_property(
         select(Document.filename).where(Document.id == document_id).correlate_except(Document).scalar_subquery())
+
+
+class CourtOrder(TimestampMixin, Base):
+    __tablename__ = "court_orders"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    hearing_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL", use_alter=True, name="fk_court_orders_hearing"))
+    order_date: Mapped[str | None] = mapped_column(String(10))
+    date_confirmed: Mapped[bool] = mapped_column(Boolean, default=True)  # false while the date was only read from the document
+    title: Mapped[str] = mapped_column(String(300))
+    judge: Mapped[str | None] = mapped_column(String(300))
+    notes: Mapped[str | None] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(12))  # manual | document | court_source
+    source_name: Mapped[str | None] = mapped_column(String(200))
+    source_as_of: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    created_by: Mapped[str] = mapped_column(String(32))
+    document_name: Mapped[str | None] = column_property(
+        select(Document.filename).where(Document.id == document_id).correlate_except(Document).scalar_subquery())
+
+
+class CourtWatch(TimestampMixin, Base):
+    """Whether a matter is compared with the court data source, and how the last check went."""
+
+    __tablename__ = "court_watches"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_name: Mapped[str | None] = mapped_column(String(200))
+    last_tried_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_ok_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    found: Mapped[bool | None] = mapped_column(Boolean)
+    as_of: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    listing: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class Notification(TimestampMixin, Base):
+    __tablename__ = "notifications"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    text: Mapped[str] = mapped_column(Text)
+    read_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    matter_title: Mapped[str | None] = column_property(select(Matter.title).where(Matter.id == matter_id).correlate_except(Matter).scalar_subquery())
 
 
 class Fact(TimestampMixin, Base):
@@ -409,7 +472,7 @@ class Conversation(TimestampMixin, Base):
     matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(String(32), index=True)
     title: Mapped[str] = mapped_column(String(200))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 class AIExecution(TimestampMixin, Base):
@@ -466,10 +529,10 @@ class Job(TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
-    not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    not_before: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class Draft(TimestampMixin, Base):
@@ -486,7 +549,7 @@ class Draft(TimestampMixin, Base):
     created_by: Mapped[str] = mapped_column(String(32))
     approved_by: Mapped[str | None] = mapped_column(String(32))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
 
 class DraftVersion(TimestampMixin, Base):
@@ -514,7 +577,7 @@ class DraftTemplate(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)
     updated_by: Mapped[str] = mapped_column(String(32))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
 
 # --- Public legal corpus (shared, not tenant data) -------------------------------------
@@ -539,7 +602,7 @@ class LegalSource(TimestampMixin, Base):
     rate_limits: Mapped[str | None] = mapped_column(String(200))
     update_frequency: Mapped[str | None] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(Text)
-    last_checked: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_checked: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class LegalAuthority(TimestampMixin, Base):
@@ -555,7 +618,7 @@ class LegalAuthority(TimestampMixin, Base):
     effective_date: Mapped[str | None] = mapped_column(String(10))
     publication_date: Mapped[str | None] = mapped_column(String(10))
     source_url: Mapped[str | None] = mapped_column(String(800))
-    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retrieved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     storage_key: Mapped[str] = mapped_column(String(400))
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -566,7 +629,7 @@ class LegalAuthority(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(12), default="queued")  # queued | ready | failed | quarantined
     error: Mapped[str | None] = mapped_column(Text)
     scan_status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | clean | infected | skipped
-    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    processed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     index_version: Mapped[int] = mapped_column(Integer, default=0)
 
 
@@ -621,7 +684,7 @@ class AuthorityTreatment(TimestampMixin, Base):
     locator: Mapped[str] = mapped_column(String(60))
     status: Mapped[str] = mapped_column(String(12), default="suggested")  # suggested | verified | rejected
     reviewed_by: Mapped[str | None] = mapped_column(String(32))
-    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class AuthoritySummary(TimestampMixin, Base):
@@ -665,4 +728,4 @@ class AuditEvent(Base):
     correlation_id: Mapped[str | None] = mapped_column(String(64))
     matter_id: Mapped[str | None] = mapped_column(String(32), index=True)
     detail: Mapped[dict[str, Any]] = mapped_column(default=dict)  # never put document content here
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
