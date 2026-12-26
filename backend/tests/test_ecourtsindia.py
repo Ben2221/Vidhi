@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+import ssl
 import http.server
 import threading
 from datetime import datetime, timedelta, timezone
@@ -176,3 +178,18 @@ def test_settings(monkeypatch, capsys):
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_a_dead_ipv6_address_does_not_delay_a_call(monkeypatch):
+    server = socket.create_server(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    tcp = (socket.SOCK_STREAM, 6, "")
+    monkeypatch.setattr(ecourtsindia.socket, "getaddrinfo", lambda *a, **k: [
+        (socket.AF_INET6, *tcp, ("100::1", port, 0, 0)), (socket.AF_INET, *tcp, ("127.0.0.1", port))])
+    with server, ecourtsindia._connect(("example.invalid", port), 30) as sock:
+        assert sock.family == socket.AF_INET and sock.gettimeout() == 30
+
+
+def test_the_service_must_show_a_valid_certificate():
+    context = ecourtsindia._Connection("example.invalid")._context
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname

@@ -12,8 +12,10 @@ Calls cost credit. One check asks for a fresh copy (refresh), waits a little for
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import logging
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -39,7 +41,36 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirect)
+def _connect(address: tuple[str, int], timeout: float, source_address: Any = None) -> socket.socket:
+    """Opens a connection, IPv4 first and with little patience for each address. Where IPv6 is set up but does not work,
+    the standard library waits the whole timeout on every IPv6 address, for every call."""
+    found = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
+    problem: OSError = OSError("no address")
+    for family, kind, proto, _, where in sorted(found, key=lambda a: a[0] != socket.AF_INET):
+        sock = socket.socket(family, kind, proto)
+        try:
+            sock.settimeout(min(timeout, 5))
+            sock.connect(where)
+            sock.settimeout(timeout)
+            return sock
+        except OSError as exc:
+            sock.close()
+            problem = exc
+    raise problem
+
+
+class _Connection(http.client.HTTPSConnection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect
+
+
+class _Https(urllib.request.HTTPSHandler):
+    def https_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(_Connection, req)  # type: ignore[arg-type]  # certificates are checked, as by default
+
+
+_opener = urllib.request.build_opener(_NoRedirect, _Https)
 
 
 def _send(method: str, path: str, key: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
