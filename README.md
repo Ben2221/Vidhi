@@ -280,6 +280,10 @@ The tests cover the functional requirements and release gates:
 - **Corpus:** terms review is enforced before ingestion, versions are tracked with superseded filtering, and research notes are drafts that need re-approval after edits.
 - **Safety and data handling:** prompt-delimiter escaping, export contents, and audit details that never contain document text.
 
+## Advocate review
+
+`python scripts/review_pack.py` (in `backend/`) writes three Word files to `docs/review/` in which an advocate checks the deadline rules, the templates and the test questions. They are read from the code, so make them again after a change. The folder is not committed, because returned copies name the reviewer. Once the deadline rules have been reviewed and corrected, set `RULES_REVIEWED_BY` in `app/diary.py`.
+
 ## Evaluation benchmark
 
 ```bash
