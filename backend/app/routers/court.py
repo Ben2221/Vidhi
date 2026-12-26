@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import audit, courtwatch, job_handlers, jobs
 from ..ai.dates import find_dates
 from ..db import get_db
-from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_approver
+from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, refuse_if_held, require_approver
 from ..models import CourtOrder, CourtWatch, Document, DocumentPage, Matter, Notification, Task
 from ..schemas import CourtOrderIn, CourtOrderOut, CourtOrderPatch, JobOut, NotificationOut, WatchIn, WatchOut
 
@@ -102,7 +102,8 @@ def change_order(matter_id: str, order_id: str, body: CourtOrderPatch, ctx: Ctx 
 @router.delete("/matters/{matter_id}/orders/{order_id}", status_code=204)
 def delete_order(matter_id: str, order_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     """Removes the entry, not the document, and not the tasks a lawyer approved."""
-    _, o = _order(db, ctx, matter_id, order_id)
+    m, o = _order(db, ctx, matter_id, order_id)
+    refuse_if_held(m)
     for t in db.scalars(select(Task).where(Task.order_id == o.id, Task.review_status == "suggested")):
         db.delete(t)
     db.delete(o)

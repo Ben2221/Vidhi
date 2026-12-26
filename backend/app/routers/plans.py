@@ -47,7 +47,7 @@ def _records(db: Session, plan: Plan) -> dict[str, dict[str, Any]]:
 
 def _answer(db: Session, plan: Plan, step: PlanStep) -> dict[str, Any] | None:
     e = db.get(AIExecution, step.result.get("execution_id") or "") if step.kind == "ask" and step.status == "done" else None
-    if e is None or e.tenant_id != plan.tenant_id:
+    if e is None or e.tenant_id != plan.tenant_id or e.cleared_at:
         return None
     return {"execution_id": e.id, **e.output, "sources": [], "validation": e.validation, "provider": e.provider, "degraded": e.provider == "deterministic",
             "notice": step.result.get("notice"), "disclaimer": DISCLAIMER}

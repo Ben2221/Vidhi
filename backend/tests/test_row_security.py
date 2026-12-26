@@ -32,7 +32,7 @@ def test_policies_exist_and_bind_the_application_role():
     assert row_security.enforced() is True
     with system_session() as db:
         on = set(db.scalars(text("SELECT relname FROM pg_class WHERE relrowsecurity AND relforcerowsecurity")))
-    assert on == set(row_security.SCOPED) | {"audit_events"}
+    assert on == set(row_security.SCOPED) | set(row_security.SYSTEM_ONLY) | {"audit_events"}
 
 
 @postgres

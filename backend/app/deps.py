@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -28,7 +29,8 @@ WRITE_PERMS = {"edit", "owner"}
 # Who may approve machine suggestions, chronology events and drafts. Staff prepare; they do not approve.
 APPROVER_ROLES = {"owner", "admin", "advocate", "reviewer"}
 # Firm settings, stored in Tenant.policy. Owners change them under Administration.
-POLICY_DEFAULTS = {"viewers_can_export": False, "require_admin_mfa": False}
+# 0 days means: keep. `ai_history_days` clears questions and AI output; `closed_matter_days` only lists matters for deletion.
+POLICY_DEFAULTS: dict[str, Any] = {"viewers_can_export": False, "require_admin_mfa": False, "ai_history_days": 0, "closed_matter_days": 0}
 
 
 @dataclass
@@ -56,7 +58,7 @@ class Ctx:
         return self.user.platform_admin_confirmed and self.user.email.lower() in get_settings().platform_admin_emails
 
 
-def firm_policy(db: Session, tenant_id: str) -> dict[str, bool]:
+def firm_policy(db: Session, tenant_id: str) -> dict[str, Any]:
     tenant = db.get(Tenant, tenant_id)
     return POLICY_DEFAULTS | {k: v for k, v in (tenant.policy if tenant else {}).items() if k in POLICY_DEFAULTS}
 
@@ -154,6 +156,11 @@ def load_matter(db: Session, ctx: Ctx, matter_id: str, write: bool = False) -> M
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Read-only access to this matter")
     db.info["matter_id"] = matter.id  # audit events of this request belong to the matter
     return matter
+
+
+def refuse_if_held(matter: Matter) -> None:
+    if matter.hold_reason:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This matter is on hold. Nothing in it can be deleted until an owner or admin releases it")
 
 
 def can_open(db: Session, tenant_id: str, user_id: str, matter: Matter) -> bool:

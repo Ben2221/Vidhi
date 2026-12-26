@@ -11,9 +11,10 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..deps import Ctx, accessible_matter_ids, can_open, firm_policy, get_ctx, load_matter, matter_permission
+from ..deps import Ctx, accessible_matter_ids, can_open, firm_policy, get_ctx, load_matter, matter_permission, refuse_if_held
 from ..downloads import content_disposition, safe_filename, withheld_reason
-from ..models import AuditEvent, Client, CourtOrder, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Plan, Task, User
+from ..models import AuditEvent, Client, CourtOrder, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Plan, Task, User, utcnow
+from ..retention import delete_files
 from ..retrieval import search_matter
 from ..schemas import AccessIn, AccessOut, CourtOrderOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch, NoteIn, NoteOut, PartyIn
 from ..storage import get_store
@@ -102,6 +103,8 @@ def update_matter(matter_id: str, body: MatterPatch, ctx: Ctx = Depends(get_ctx)
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That person cannot open this matter. Share it with them first.")
     if "parties" in changes:
         changes["parties"] = _parties(db, ctx, body.parties or [])
+    if "status" in changes and (changes["status"] == "active") != (m.status == "active"):
+        m.closed_at = None if changes["status"] == "active" else utcnow()
     for k, v in changes.items():
         setattr(m, k, v)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.update", resource_type="matter",
@@ -114,14 +117,11 @@ def delete_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
     m = load_matter(db, ctx, matter_id, write=True)
     if matter_permission(db, ctx, m) != "owner":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a matter owner can delete it")
+    refuse_if_held(m)
     keys = db.scalars(select(Document.storage_key).where(Document.matter_id == m.id)).all()
     db.delete(m)
     db.commit()
-    store = get_store()
-    for key in set(keys):
-        # Content-addressed: only delete bytes no other document in this tenant still references.
-        if not db.scalar(select(func.count()).select_from(Document).where(Document.storage_key == key)):
-            store.delete(key)
+    delete_files(db, set(keys))
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.delete", resource_type="matter",
                  resource_id=matter_id, detail={"documents_deleted": len(keys)})
 
@@ -163,8 +163,9 @@ def revoke_access(matter_id: str, user_id: str, ctx: Ctx = Depends(get_ctx), db:
     if matter_permission(db, ctx, m) != "owner":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a matter owner can change sharing")
     a = db.scalar(select(MatterAccess).where(MatterAccess.matter_id == m.id, MatterAccess.user_id == user_id))
-    if a:
-        db.delete(a)
+    if a is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That person has no access to this matter")
+    db.delete(a)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.access.revoke", resource_type="matter",
                  resource_id=m.id, detail={"user_id": user_id})
 
@@ -209,7 +210,9 @@ def change_note(matter_id: str, note_id: str, body: NoteIn, ctx: Ctx = Depends(g
 
 @router.delete("/{matter_id}/notes/{note_id}", status_code=204)
 def delete_note(matter_id: str, note_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    db.delete(_note(db, ctx, matter_id, note_id))
+    n = _note(db, ctx, matter_id, note_id)
+    refuse_if_held(load_matter(db, ctx, matter_id))
+    db.delete(n)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="note.delete", resource_type="note", resource_id=note_id)
 
 
@@ -218,7 +221,7 @@ def activity(matter_id: str, limit: int = Query(default=100, ge=1, le=500), ctx:
     """Who did what in this matter, from the audit log. Details stay in the log itself, which only admins see."""
     m = load_matter(db, ctx, matter_id)
     rows = db.execute(select(AuditEvent, User.name).outerjoin(User, User.id == AuditEvent.actor_id).where(
-        AuditEvent.matter_id == m.id, AuditEvent.tenant_id == ctx.tenant_id, AuditEvent.outcome == "success")
+        AuditEvent.matter_id == m.id, AuditEvent.tenant_id == ctx.tenant_id, AuditEvent.outcome == "success", AuditEvent.action.not_like("%.view"))
         .order_by(AuditEvent.created_at.desc()).limit(limit)).all()
     return [{"id": e.id, "action": e.action, "who": name, "at": e.created_at} for e, name in rows]
 

@@ -139,12 +139,14 @@ By this point each specialist exists as a typed workflow running as a job. This 
 
 ## Phase 8: Production readiness
 
-1. Independent security test, including cross-firm access and prompt injection.
-2. Load test on realistic matters and corpus size.
-3. Backup, point-in-time recovery and a rehearsed restore.
-4. Tracing, alerts and an incident runbook.
-5. Retention and deletion policies; tamper-evident audit log (S14).
-6. Pilot with 5 to 10 advocates, measuring time saved, corrections, citation errors and willingness to pay.
+1. **Not done:** an independent security test. What exists is our own: `test_isolation_sweep.py` calls every route as nobody, as another firm, as a colleague without access and as a reader, and `test_prompt_injection.py` runs a stand-in model that obeys instructions hidden in a document. The people who wrote the code also wrote these tests, so they do not replace an outside tester.
+2. Done: a load test (`backend/scripts/load_test.py`), with results in the README. It covers one large matter. The search of the shared corpus was measured in Phase 2 on 60,000 synthetic passages.
+3. Done: backup and a restore that checks every file and the audit log, rehearsed on PostgreSQL by the test suite. **Not done:** point-in-time recovery, which depends on the chosen database host; the runbook says what to switch on.
+4. Done: one correlation id leads from a request through its jobs to model calls and audit events; alert rules; `docs/RUNBOOK.md`. No tracing product was added, since one id in the logs answers the same questions for a single application. **Not done:** the alerts have not run in a real Prometheus.
+5. Done: retention settings, matters on hold, erasing a firm or a person, a sealed audit log and logged viewing (S14). Also the session cookie and content security policy (S15).
+6. **Not done:** a pilot with 5 to 10 advocates, measuring time saved, corrections, citation errors and willingness to pay. Administration, Quality counts corrections and quotation errors; time saved, missed facts and willingness to pay must be asked.
+
+**Decisions.** The audit log is sealed in batches by the worker rather than chained at every write, because a chain at every write would make all requests of all firms wait for each other. Client files are never deleted by a timer, because a wrong setting would destroy a case file.
 
 A small pilot using synthetic or fully anonymised files can start after Phase 1. Live client files should wait for the security test, restore rehearsal, provider terms and counsel's review.
 
@@ -164,8 +166,17 @@ A small pilot using synthetic or fully anonymised files can start after Phase 1.
 
 1A is done. Regression tests are in `backend/tests/test_phase1_fixes.py` and `test_phase1_grounding.py`. The deadline table still needs an advocate: every computed date says it has not been reviewed, and `RULES_REVIEWED_BY` in `diary.py` records the review once it happens.
 
-1B is done; tests are in `backend/tests/test_accounts.py`. Defaults chosen until the founder decides otherwise: view-only users cannot export (an owner can allow it), and no e-mail provider is configured (any SMTP service works). Tokens are still kept in `localStorage`; moving them to cookies is part of Phase 8.
+1B is done; tests are in `backend/tests/test_accounts.py`. Defaults chosen until the founder decides otherwise: view-only users cannot export (an owner can allow it), and no e-mail provider is configured (any SMTP service works). Sessions moved from `localStorage` to a cookie in Phase 8.
 
 1C is built; tests are in `test_jobs.py`, `test_row_security.py` and `frontend/e2e`. Default limits (2 million tokens per user per day, 30 million per firm per month) are placeholders for the founder to set.
 
 Still open from the exit criteria of Phase 1, because they need people or services this work did not have: an advocate's review of the deadline rules and evaluation questions, a run of the evaluation set with the live model, and a first start of the Compose stack.
+
+Phases 2 to 8 are built as far as code can take them. Each phase above says what is missing. What remains needs people or accounts outside this repository, in this order:
+
+1. Start the Compose stack once on a machine with Docker, and let CI run.
+2. An advocate reviews the deadline rules, the nine templates and the evaluation questions, and labels a few files for contradictions.
+3. Choose the database host, data region, AI provider terms and e-mail provider. Then run the evaluation set with the live model and set the usage limits.
+4. An outside security test, and a restore rehearsed on the chosen host.
+5. The pilot, first with synthetic or anonymised files.
+6. Counsel's review of each legal source, and a licensed source of court data before CourtWatch is switched on.

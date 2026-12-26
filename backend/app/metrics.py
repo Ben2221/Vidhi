@@ -114,6 +114,7 @@ mail_errors = Counter("vidhi_mail_errors_total", "E-mails that could not be sent
 malware_detections = Counter("vidhi_malware_detections_total", "Uploads quarantined by the malware scanner.")
 scanner_errors = Counter("vidhi_malware_scanner_errors_total", "Scans that got no verdict (scanner down or over its limit).")
 jobs = Counter("vidhi_jobs_total", "Background jobs finished, by kind and outcome.", ("kind", "outcome"))
+ai_calls = Histogram("vidhi_ai_call_duration_seconds", "Model calls by workflow and outcome.", ("workflow", "outcome"))
 ai_requests = Counter("vidhi_ai_runs_total", "Recorded AI workflow runs by workflow and provider.", ("workflow", "provider"))
 
 

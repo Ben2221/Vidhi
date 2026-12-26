@@ -67,7 +67,8 @@ def start(db: Session, ctx: Ctx, kind: str, params: dict[str, Any], matter_id: s
     waiting = db.scalar(select(func.count()).select_from(mine.where(Job.user_id == ctx.user_id).subquery()))
     if waiting >= MAX_WAITING_PER_USER:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "You have too many requests waiting. Let some finish first.")
-    job = Job(tenant_id=ctx.tenant_id, user_id=ctx.user_id, matter_id=matter_id, kind=kind, params=params, plan_step_id=plan_step_id)
+    job = Job(tenant_id=ctx.tenant_id, user_id=ctx.user_id, matter_id=matter_id, kind=kind, params=params, plan_step_id=plan_step_id,
+              correlation_id=audit.correlation_id.get())
     db.add(job)
     db.flush()
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="job.start", resource_type="job",
@@ -148,6 +149,7 @@ def run(job_id: str, now: datetime | None = None) -> bool:
             ctx = _context(db, job)
             bind_tenant(db, job.tenant_id)
             db.info["job_id"] = job.id  # AI records and usage point back to the job
+            audit.correlation_id.set(job.correlation_id or job.id)  # log lines and audit events lead back to the request
             progress(0, 0)
             result = handlers()[job.kind](db, ctx, job, progress)
             outcome = {"status": "succeeded", "result": jsonable_encoder(result)}
@@ -169,10 +171,12 @@ def run(job_id: str, now: datetime | None = None) -> bool:
             outcome = {"status": "cancelled"}
         finished = _finish(job, **outcome)
         metrics.jobs.inc(job.kind, outcome["status"])
+        log.info("job %s %s", job.kind, outcome["status"])
         if finished and job.plan_step_id and outcome["status"] != "queued":
             _move_plan_on(job)
         return True
     finally:
+        audit.correlation_id.set(None)
         db.close()
 
 

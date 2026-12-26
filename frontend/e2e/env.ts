@@ -19,6 +19,7 @@ export const apiEnv = {
   VIDHI_CORS_ORIGINS: WEB,
   VIDHI_PUBLIC_WEB_URL: WEB,
   VIDHI_PLATFORM_ADMINS: PLATFORM_ADMIN,
+  VIDHI_SIGNUPS_PER_HOUR: "100", // every test registers its own firm from one address
 };
 
 /** What an operator does on the server. */

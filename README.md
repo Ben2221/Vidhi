@@ -53,6 +53,10 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Court data source: compares the diary with a file of listings, suggests changes and notifies the people on the matter | Built; off by default, and no real court source is connected |
 | Assistant: a request becomes a plan of existing workflows that the user can change; it stops for an advocate's review before a document is written; each step shows its sources, model and tokens | Done |
 | Second reading of a draft: rules plus a model that may raise doubts but cannot approve | Done (not yet measured with a live model) |
+| Retention: how long questions and AI answers are kept, closed matters listed for deletion, matters on hold; erasing a firm or a person | Done |
+| Audit log sealed every minute, so that a later change can be found; opening a document or a draft is logged | Done |
+| Backup and restore with checksums; alert rules; [runbook](docs/RUNBOOK.md) | Done (restore rehearsed on PostgreSQL; alerts not yet run in Prometheus) |
+| Quality report: what people approved, corrected or rejected, and how quotations held up | Done |
 | Vector retrieval, SSO, client portal, live court-status feed | Not built yet |
 
 ## Architecture
@@ -92,6 +96,10 @@ backend/   FastAPI modular monolith
     usage.py            records every model call; limits per user (daily) and firm (monthly)
     row_security.py     PostgreSQL row-level security and the restricted database role
     reminders.py        daily e-mail of hearings and deadlines
+    audit_seal.py       seals the audit log and checks it
+    retention.py        what is kept for how long, and erasing
+    backup.py           backup and verified restore
+    quality.py          counts for a pilot
     worker.py           standalone worker: documents, authorities, AI jobs, reminders
 ```
 
@@ -195,6 +203,8 @@ People join a firm by accepting an invitation (Administration, Team). If the ser
 
 Staff can prepare chronologies, drafts and diary entries, but only advocates, reviewers, admins and owners can approve them. Editing an approved draft returns it to draft. View-only users cannot export a whole matter unless an owner allows it under Firm settings.
 
+The web application keeps its session in a cookie that scripts cannot read, and its pages run only their own scripts (content security policy). The browser sends that cookie only within one site, so serve the web application and the API under the same domain, for example `app.example.in` and `api.example.in`, and list the exact address of the web application in `VIDHI_CORS_ORIGINS`; `*` is refused. API clients send the token as `Authorization: Bearer` instead.
+
 Sessions end after two hours without use or twelve hours in total, and signing out ends them on the server. Any user can add an authenticator app; an owner can require it for owners and admins, and `VIDHI_REQUIRE_ADMIN_MFA=true` requires it for every firm.
 
 E-mail is off by default. Set `VIDHI_MAIL_BACKEND=smtp` and the `VIDHI_SMTP_*` settings to use any SMTP service. Without it, an operator can print a password reset link or remove a lost second factor:
@@ -203,6 +213,12 @@ E-mail is off by default. Set `VIDHI_MAIL_BACKEND=smtp` and the `VIDHI_SMTP_*` s
 python -m app.accounts reset-link someone@example.in
 python -m app.accounts disable-mfa someone@example.in
 ```
+
+### Keeping and deleting
+
+Under Administration, Retention, an owner chooses after how many days questions and AI answers are cleared, and after how many days a closed matter is listed for deletion. Both are off at first. Vidhi never deletes a client's file by itself: a person opens the matter and deletes it. An admin can put a matter on hold with a reason; until it is released, nobody can delete the matter or anything in it, and its questions and AI answers are not cleared.
+
+Operators can erase a whole firm or a person, back up and restore, and check the audit log. The commands are in the [runbook](docs/RUNBOOK.md).
 
 ### What the citation badges mean
 
@@ -257,7 +273,8 @@ cd frontend && npm run test:e2e   # browser tests; starts its own servers and ne
 The tests cover the functional requirements and release gates:
 
 - **Uploads and provenance:** checksums, original bytes preserved, page-level provenance, deduplication, spoofed-file rejection, and blank pages kept and flagged rather than dropped.
-- **Access control:** a cross-tenant matrix where every endpoint returns 404 to another tenant, plus matter-level permissions and revocation.
+- **Access control:** a sweep that reads the list of routes from the application itself and calls each one as nobody, as another firm, as a colleague without access and as a reader, so a new endpoint is covered without being added by hand; plus matter-level permissions and revocation.
+- **Prompt injection:** a stand-in model that obeys instructions hidden in a document cannot reach another matter, approve anything or place active content in a file.
 - **Citations:** fabricated quotes and unknown source IDs are flagged, "insufficient evidence" is returned without a model call, and the app degrades cleanly when the provider fails.
 - **Chronology:** ordering, source links, lawyer approval surviving re-extraction, unverifiable events discarded, and conflict candidates.
 - **Corpus:** terms review is enforced before ingestion, versions are tracked with superseded filtering, and research notes are drafts that need re-approval after edits.
@@ -291,15 +308,30 @@ In offline mode, a passage counts as evidence only if it contains enough of the 
 |---|---|
 | `GET /health` | Liveness: the process answers. Use for restart decisions. |
 | `GET /ready` | Readiness: database reachable, schema at the migration head, object storage and Redis reachable. 503 with the failing check named. Use for load-balancer routing. |
-| `GET /metrics` | Prometheus text format, only with `Authorization: Bearer $VIDHI_METRICS_TOKEN`; 404 otherwise. Request counts and latency by route template, sign-ins by outcome, AI runs by workflow, documents by ingestion status, stale jobs, rate-limiter backend errors. |
+| `GET /metrics` | Prometheus text format, only with `Authorization: Bearer $VIDHI_METRICS_TOKEN`; 404 otherwise. Request counts and latency by route template, sign-ins by outcome, AI runs by workflow, documents by ingestion status, stale jobs, rate-limiter backend errors, model-call times, age of the oldest waiting job, age of the oldest unsealed audit event. A separate worker serves its own on `VIDHI_WORKER_METRICS_PORT`. |
 
 Metric labels and log lines carry route templates (`/api/matters/{matter_id}`), never ids, tenant names, e-mail addresses or document text. Set `VIDHI_LOG_FORMAT=json` for log shippers; every line carries the request's correlation id, which is also stored on audit events.
+
+Alert rules are in [ops/prometheus/alerts.yml](ops/prometheus/alerts.yml), and what to do about each is in the [runbook](docs/RUNBOOK.md).
+
+### Load test
+
+`backend/scripts/load_test.py` fills a throwaway installation with invented files and lets a number of people work in it. Measured on 26 December 2026 on one developer laptop that ran everything at once (PostgreSQL 18, API, worker and the test), without a model, on a matter of 1,000 pages (about 350 words each) beside 50 smaller ones. Each person waited one second on average between requests, which is busier than real use:
+
+| | Requests a second | Median, opening a matter | 95%, all requests | 95%, search | Failed |
+|---|---|---|---|---|---|
+| 20 people, one API process | 18 | 26 ms | 0.3 s | 0.6 s | 0 |
+| 80 people, one API process | 30 (its limit) | 0.9 s | 2.5 s | 2.9 s | 0 |
+| 80 people, four API processes | 53 | 0.1 s | 0.7 s | 1.4 s | 0 |
+
+Reading the 1,000 pages took 8.4 seconds with one worker. One process is limited by its processor, so more people need more API instances. The test does not cover answers from a model, scanned pages, the malware scanner, S3, or many large firms at once; measure those on the real servers.
 
 ## Before production
 
 - Run behind TLS. Use SSE-KMS keys for the bucket and enable bucket versioning and object lock if your retention policy requires it.
 - Install Python packages from `backend/requirements.lock` (exact versions with hashes). After changing `pyproject.toml`, regenerate it with the command at the top of the file.
-- Store `VIDHI_JWT_SECRET` in a secrets manager. Consider OIDC/SSO and refresh tokens with short-lived access tokens.
+- Store `VIDHI_JWT_SECRET`, `VIDHI_DATA_KEY` and `VIDHI_AUDIT_KEY` in a secrets manager, and set all three from the start: the audit key cannot be changed later without losing the ability to check older entries. Consider OIDC/SSO for larger firms.
+- Follow the [runbook](docs/RUNBOOK.md): schedule backups, switch on point-in-time recovery, send logs to another system, load the alert rules, and rehearse a restore on your own servers.
 - Run ClamAV (`VIDHI_MALWARE_SCANNER=clamav`, as the compose stack does) and keep its signatures updated. Scanning happens before any parser opens a file. Infected files are quarantined: nothing is extracted, the original cannot be downloaded, and a `document.quarantine` audit event is written. If clamd is down, documents wait in the queue (`vidhi_malware_scanner_errors_total` rises) instead of being opened unscanned. clamd's `StreamMaxLength` must be at least `VIDHI_MAX_UPLOAD_MB`, or large files wait forever with a "no verdict" error; the compose stack sets it (and `MaxFileSize`, `MaxScanSize`) from `VIDHI_MAX_UPLOAD_MB` at start, so set it yourself only when running clamd elsewhere. Quarantined documents are counted on the Administration overview.
 - Ingestion retries back off (30 s, 60 s, 120 s ... from `VIDHI_INGESTION_RETRY_BASE_SECONDS`) and stop after `VIDHI_INGESTION_MAX_ATTEMPTS`; failed documents are the dead-letter list in Administration, Ingestion jobs, with a manual retry. The queue is the documents table itself, claimed with a conditional update, so several workers can run safely. Move to a managed queue (SQS, Celery) only if throughput needs it.
 - The deadline calculator covers a short list of common periods. Have a practitioner check each rule, and load each court's published holiday list (Administration, Court holidays) before relying on it; without one only Sundays count as closed, and every result says so.

@@ -12,7 +12,7 @@ from .. import audit, citations, drafts, job_handlers, jobs
 from ..ai.judgments import stored_summary, summary_view
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_approver, require_platform_admin
+from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_approver, require_platform_admin, refuse_if_held
 from ..downloads import content_disposition, safe_filename
 from ..ingestion.extract import FileRejected, validate_file
 from ..models import AuthorityCitation, AuthorityPassage, Draft, LegalAuthority, LegalSource, Provision
@@ -89,7 +89,9 @@ def list_drafts(matter_id: str | None = None, ctx: Ctx = Depends(get_ctx), db: S
 
 @router.get("/drafts/{draft_id}", response_model=DraftOut)
 def get_draft(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    return load_draft(db, ctx, draft_id)
+    d = load_draft(db, ctx, draft_id)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.view", resource_type="draft", resource_id=d.id)
+    return d
 
 
 @router.get("/drafts/{draft_id}/export.docx")
@@ -134,6 +136,8 @@ def update_draft(draft_id: str, body: DraftPatch, ctx: Ctx = Depends(get_ctx), d
 @router.delete("/drafts/{draft_id}", status_code=204)
 def delete_draft(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = load_draft(db, ctx, draft_id, write=True)
+    if d.matter_id:
+        refuse_if_held(load_matter(db, ctx, d.matter_id))
     if d.status == "approved":
         require_approver(ctx, "delete an approved draft")
     db.delete(d)

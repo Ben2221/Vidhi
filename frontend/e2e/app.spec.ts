@@ -382,3 +382,34 @@ test("the page runs only its own scripts, and still opens an original file", asy
   const opened = await popup;
   expect(await opened.evaluate(() => document.contentType)).toBe("application/pdf");
 });
+
+test("a matter on hold cannot be deleted, and the firm chooses how long to keep things", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await register(page);
+  await newMatter(page, "Appeal pending");
+  const matter = page.url();
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Retention", exact: true }).click();
+  await page.getByLabel("Clear questions and AI answers", { exact: false }).fill("365");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.getByLabel("Clear questions and AI answers", { exact: false }).fill("7");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".error")).toContainText("30");
+  await page.getByLabel("Matter", { exact: true }).selectOption({ label: "Appeal pending" });
+  await page.getByLabel("Reason").fill("Second appeal in the High Court");
+  await page.getByRole("button", { name: "Put on hold" }).click();
+  await expect(page.getByTestId("holds")).toContainText("Second appeal in the High Court");
+
+  await page.goto(matter);
+  await tab(page, "Overview & sharing");
+  await expect(page.getByText("On hold: Second appeal in the High Court", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete permanently" })).toBeDisabled();
+
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Quality", exact: true }).click();
+  await expect(page.getByTestId("suggestions")).toContainText("evidence links");
+  await page.getByRole("button", { name: "Retention", exact: true }).click();
+  await page.getByRole("button", { name: "Release" }).click();
+  await expect(page.getByText("Released", { exact: true })).toBeVisible();
+});

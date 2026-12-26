@@ -12,7 +12,7 @@ from .. import audit, job_handlers, jobs
 from ..ai import evidence
 from ..ai.validation import quote_in, statement_checks
 from ..db import get_db
-from ..deps import Ctx, get_ctx, load_matter, require_approver
+from ..deps import Ctx, get_ctx, load_matter, refuse_if_held, require_approver
 from ..models import Document, DocumentPage, EvidenceLink, Fact, Finding, Matter
 from ..schemas import (CompareStatementsIn, DraftOut, EvidenceLinkIn, EvidenceLinkOut, EvidenceLinkPatch, FactIn, FactOut, FactPatch, FindingOut,
                        FindingPatch, JobOut)
@@ -88,6 +88,7 @@ def update_fact(matter_id: str, fact_id: str, body: FactPatch, ctx: Ctx = Depend
 def delete_fact(matter_id: str, fact_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id, write=True)
     f = _get(db, ctx, m, Fact, fact_id)
+    refuse_if_held(m)
     if f.review_status == "approved":
         require_approver(ctx, "delete an approved fact")
     db.delete(f)

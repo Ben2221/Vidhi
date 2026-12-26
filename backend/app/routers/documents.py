@@ -7,11 +7,12 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Ctx, get_ctx, load_matter
+from ..deps import Ctx, get_ctx, load_matter, refuse_if_held
 from ..downloads import content_disposition, withheld_reason
 from ..ingestion.extract import FileRejected, validate_file
 from ..ingestion.pipeline import enqueue
 from ..models import Document, DocumentPage
+from ..retention import delete_files
 from ..schemas import DocumentOut, DocumentPatch, PageOut
 from ..storage import get_store, sha256_hex, tenant_key
 
@@ -87,7 +88,9 @@ def get_pages(matter_id: str, document_id: str, page: int | None = Query(default
     stmt = select(DocumentPage).where(DocumentPage.document_id == d.id, DocumentPage.tenant_id == ctx.tenant_id)
     if page:
         stmt = stmt.where(DocumentPage.page_number == page)
-    return db.scalars(stmt.order_by(DocumentPage.page_number)).all()
+    pages = db.scalars(stmt.order_by(DocumentPage.page_number)).all()
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.view", resource_type="document", resource_id=d.id)
+    return pages
 
 
 @router.get("/{document_id}/original")
@@ -121,9 +124,9 @@ def retry(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Ses
 @router.delete("/{document_id}", status_code=204)
 def delete_document(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = _load_doc(db, ctx, matter_id, document_id, write=True)
+    refuse_if_held(load_matter(db, ctx, matter_id))
     key = d.storage_key
     db.delete(d)
     db.commit()
-    if not db.scalar(select(func.count()).select_from(Document).where(Document.storage_key == key)):
-        get_store().delete(key)
+    delete_files(db, {key})
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.delete", resource_type="document", resource_id=document_id)

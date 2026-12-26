@@ -4,11 +4,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import usage
+from .. import audit, usage
 from ..db import get_db
-from ..deps import Ctx, require_tenant_admin
+from ..deps import Ctx, load_matter, require_tenant_admin
+from ..quality import report
+from ..retention import due_for_deletion
 from ..models import AIExecution, AuditEvent, Document, Matter, Membership, User
-from ..schemas import AuditOut, DocumentOut
+from ..schemas import AuditOut, DocumentOut, HoldIn
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -61,3 +63,32 @@ def stats(ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db
         "ai_feedback": dict(db.execute(select(AIExecution.review_status, func.count()).where(AIExecution.tenant_id == ctx.tenant_id)
                                        .group_by(AIExecution.review_status)).all()),
     }
+
+
+@router.get("/quality")
+def quality(days: int = Query(default=90, ge=1, le=3650), ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db)):
+    """What people did with Vidhi's suggestions, and how its quotations held up. Counts only."""
+    return report(db, ctx.tenant_id, days)
+
+
+# --- how long matters are kept ------------------------------------------------------------------------------------------------
+
+
+def _kept(m: Matter) -> dict:
+    return {"id": m.id, "title": m.title, "status": m.status, "closed_at": m.closed_at, "hold_reason": m.hold_reason}
+
+
+@router.get("/retention")
+def retention(ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db)):
+    """Matters closed for longer than the firm keeps them, and matters on hold. A person deletes; nothing here does."""
+    held = db.scalars(select(Matter).where(Matter.tenant_id == ctx.tenant_id, Matter.hold_reason.is_not(None)).order_by(Matter.title)).all()
+    return {"due": [_kept(m) for m in due_for_deletion(db, ctx.tenant_id)], "on_hold": [_kept(m) for m in held]}
+
+
+@router.put("/matters/{matter_id}/hold")
+def hold(matter_id: str, body: HoldIn, ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)
+    m.hold_reason = body.reason
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.hold" if body.reason else "matter.release", resource_type="matter",
+                 resource_id=m.id)
+    return _kept(m)

@@ -12,7 +12,7 @@ from .. import audit, job_handlers, jobs
 from ..ai.drafting import list_of_dates
 from ..ai.workflows import DISCLAIMER, refresh_conflicts
 from ..db import get_db
-from ..deps import Ctx, can_open, get_ctx, load_matter, require_approver
+from ..deps import Ctx, can_open, get_ctx, load_matter, refuse_if_held, require_approver
 from ..models import AIExecution, Conversation, Document, Matter, MatterEvent, Task
 from ..schemas import (AskIn, CaseReviewIn, ConversationIn, ConversationOut, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, JobOut, ListOfDatesIn,
                        TaskIn, TaskOut, TaskPatch)
@@ -60,7 +60,7 @@ def start_conversation(matter_id: str, body: ConversationIn, ctx: Ctx = Depends(
 def get_conversation(matter_id: str, conversation_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id)
     c = job_handlers.load_conversation(db, ctx, m.id, conversation_id)
-    turns = db.scalars(select(AIExecution).where(AIExecution.conversation_id == c.id).order_by(AIExecution.created_at)).all()
+    turns = db.scalars(select(AIExecution).where(AIExecution.conversation_id == c.id, AIExecution.cleared_at.is_(None)).order_by(AIExecution.created_at)).all()
     return {**ConversationOut.model_validate(c).model_dump(mode="json"), "turns": [
         {"question": t.query, "asked_at": t.created_at, "feedback": t.review_status, "answer": {
             "execution_id": t.id, **t.output, "sources": [], "validation": t.validation, "provider": t.provider,
@@ -71,7 +71,9 @@ def get_conversation(matter_id: str, conversation_id: str, ctx: Ctx = Depends(ge
 def delete_conversation(matter_id: str, conversation_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     """Removes the conversation. The record of each AI run stays, as for any other run."""
     m = load_matter(db, ctx, matter_id)
-    db.delete(job_handlers.load_conversation(db, ctx, m.id, conversation_id))
+    c = job_handlers.load_conversation(db, ctx, m.id, conversation_id)
+    refuse_if_held(m)
+    db.delete(c)
     db.commit()
 
 
@@ -161,10 +163,12 @@ def update_event(matter_id: str, event_id: str, body: EventPatch, ctx: Ctx = Dep
 def delete_event(matter_id: str, event_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id, write=True)
     e = db.scalar(select(MatterEvent).where(MatterEvent.id == event_id, MatterEvent.matter_id == m.id))
-    if e:
-        db.delete(e)
-        db.flush()
-        refresh_conflicts(db, ctx.tenant_id, m.id)
+    if e is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+    refuse_if_held(m)
+    db.delete(e)
+    db.flush()
+    refresh_conflicts(db, ctx.tenant_id, m.id)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="event.delete", resource_type="event", resource_id=event_id)
 
 
@@ -237,6 +241,8 @@ def update_task(matter_id: str, task_id: str, body: TaskPatch, ctx: Ctx = Depend
 def delete_task(matter_id: str, task_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id, write=True)
     t = db.scalar(select(Task).where(Task.id == task_id, Task.matter_id == m.id))
-    if t:
-        db.delete(t)
+    if t is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    refuse_if_held(m)
+    db.delete(t)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="task.delete", resource_type="task", resource_id=task_id)

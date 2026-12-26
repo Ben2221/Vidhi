@@ -146,6 +146,8 @@ class Matter(TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list[Any]] = mapped_column(default=list)
     lead_id: Mapped[str | None] = mapped_column(String(32))  # the person responsible for the matter
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # since when it has not been active
+    hold_reason: Mapped[str | None] = mapped_column(Text)  # while set, nothing in the matter can be deleted
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
     parties: Mapped[list[Party]] = relationship(order_by="Party.seq", cascade="all, delete-orphan", lazy="selectin", passive_deletes=True)
@@ -495,6 +497,7 @@ class AIExecution(TimestampMixin, Base):
     feedback: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     usage: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    cleared_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # question and output removed; see retention.py
 
 
 class AIUsage(TimestampMixin, Base):
@@ -522,6 +525,7 @@ class Job(TimestampMixin, Base):
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(String(32), index=True)  # who started it; it runs with their access
+    correlation_id: Mapped[str | None] = mapped_column(String(64))  # of the request that started it, for tracing
     plan_step_id: Mapped[str | None] = mapped_column(String(32), index=True)  # the step of a plan that this job carries out
     kind: Mapped[str] = mapped_column(String(40))
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
@@ -768,3 +772,24 @@ class AuditEvent(Base):
     matter_id: Mapped[str | None] = mapped_column(String(32), index=True)
     detail: Mapped[dict[str, Any]] = mapped_column(default=dict)  # never put document content here
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, index=True)
+
+
+class AuditSeal(Base):
+    """A batch of audit events, chained to the batch before. See audit_seal.py."""
+
+    __tablename__ = "audit_seals"
+    number: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    up_to: Mapped[datetime] = mapped_column(UtcDateTime)
+    events: Mapped[int] = mapped_column(Integer)
+    digest: Mapped[str] = mapped_column(String(64))
+    key_id: Mapped[str] = mapped_column(String(12))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class AuditSealedEvent(Base):
+    # No foreign key: an entry must outlive the removal of its event, which is what it is there to show.
+    __tablename__ = "audit_sealed_events"
+    event_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    seal_number: Mapped[int] = mapped_column(Integer, index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    digest: Mapped[str] = mapped_column(String(64))

@@ -119,7 +119,7 @@ class RedisWindow:
 LIMITS = {
     "account": (5, 15 * 60),  # failed sign-ins per account
     "ip": (20, 15 * 60),  # failed sign-ins per address
-    "register": (10, 60 * 60),  # new accounts per address
+    "register": (10, 60 * 60),  # new accounts per address; VIDHI_SIGNUPS_PER_HOUR changes the number
     "mail": (3, 60 * 60),  # reset and confirmation messages per recipient
     "mail_ip": (20, 60 * 60),  # the same, per requesting address
 }
@@ -158,6 +158,8 @@ def _get(name: str) -> MemoryWindow | RedisWindow:
             client = redis_client()
             _windows.clear()
             for n, (limit, window) in LIMITS.items():
+                if n == "register":
+                    limit = get_settings().signups_per_hour
                 _windows[n] = RedisWindow(client, n, limit, window) if client is not None else MemoryWindow(limit, window)
             _built_for = backend
         return _windows[name]

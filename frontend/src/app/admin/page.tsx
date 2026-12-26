@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import CourtHolidays from "@/components/CourtHolidays";
 import { useMe } from "@/components/Shell";
+import QualityReport from "@/components/QualityReport";
+import Retention from "@/components/Retention";
 import TreatmentReview from "@/components/TreatmentReview";
 import { api, type Doc } from "@/lib/api";
 
@@ -13,7 +15,7 @@ type Pending = { id: string; title: string; status: string; error: string | null
 type LegalSource = { id: string; name: string; canonical_url: string | null; access_method: string; terms_review_date: string | null; terms_reviewed_by: string | null; commercial_use: string; redistribution: string; attribution: string | null; notes: string | null };
 type Stats = { matters: number; documents: number; documents_failed: number; documents_quarantined: number; pages_low_confidence: number; ai_runs: Record<string, { count: number; total_latency_ms: number }>; ai_feedback: Record<string, number> };
 
-const TABS = ["Overview", "Team", "Court holidays", "Ingestion jobs", "Audit log", "Legal corpus"] as const;
+const TABS = ["Overview", "Team", "Court holidays", "Ingestion jobs", "Retention", "Quality", "Audit log", "Legal corpus"] as const;
 
 export default function AdminPage() {
   const me = useMe();
@@ -32,6 +34,8 @@ export default function AdminPage() {
       {tab === "Overview" && <Overview />}
       {tab === "Team" && <Team />}
       {tab === "Court holidays" && <CourtHolidays />}
+      {tab === "Retention" && <Retention isOwner={me?.role === "owner"} />}
+      {tab === "Quality" && <QualityReport />}
       {tab === "Ingestion jobs" && <Ingestion />}
       {tab === "Audit log" && <Audit />}
       {tab === "Legal corpus" && <Corpus canEdit={!!me?.is_platform_admin} />}

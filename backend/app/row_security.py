@@ -25,6 +25,7 @@ SCOPED = ["matters", "matter_access", "documents", "document_pages", "document_p
           "ai_executions", "ai_usage", "jobs", "drafts", "draft_versions", "draft_templates",
           "clients", "parties", "matter_notes", "intakes", "court_orders", "court_watches", "notifications", "plans", "plan_steps"]
 UNSCOPED = ["memberships", "user_sessions", "invitations", "audit_events"]  # audit_events has its own policy
+SYSTEM_ONLY = ["audit_seals", "audit_sealed_events"]  # digests; only the worker and operators' commands need them
 
 RULE = "(tenant_id = current_setting('app.tenant_id', true) OR current_setting('app.system', true) = 'on')"
 
@@ -37,6 +38,12 @@ def enable(table: str) -> list[str]:
 def disable(table: str) -> list[str]:
     return [f"DROP POLICY IF EXISTS firm_only ON {table}", f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY",
             f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY"]
+
+
+def enable_system_only(table: str) -> list[str]:
+    rule = "(current_setting('app.system', true) = 'on')"
+    return [f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY", f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY",
+            f"CREATE POLICY firm_only ON {table} USING {rule} WITH CHECK {rule}"]
 
 
 def enforced() -> bool | None:
@@ -55,7 +62,7 @@ def grants(role: str) -> list[str]:
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role}",
             f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {role}",
             f"REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM {role}",
-            f"REVOKE UPDATE, DELETE ON audit_events FROM {role}"]  # the application can add to the log, not rewrite it
+            f"REVOKE UPDATE, DELETE ON audit_events, audit_seals, audit_sealed_events FROM {role}"]  # the application can add to the log, not rewrite it
 
 
 def main(argv: list[str] | None = None) -> int:

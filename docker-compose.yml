@@ -16,6 +16,8 @@ x-backend-env: &backend-env
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
   VIDHI_JWT_SECRET: ${VIDHI_JWT_SECRET:?set VIDHI_JWT_SECRET}
+  VIDHI_DATA_KEY: ${VIDHI_DATA_KEY:-}
+  VIDHI_AUDIT_KEY: ${VIDHI_AUDIT_KEY:-}
   VIDHI_PLATFORM_ADMINS: ${VIDHI_PLATFORM_ADMINS:-}
   VIDHI_CORS_ORIGINS: http://localhost:3000
   VIDHI_PUBLIC_API_URL: http://localhost:8000/api
@@ -34,6 +36,8 @@ x-backend-env: &backend-env
   VIDHI_MAX_UPLOAD_MB: ${VIDHI_MAX_UPLOAD_MB:-50}
   VIDHI_LOG_FORMAT: json
   VIDHI_METRICS_TOKEN: ${VIDHI_METRICS_TOKEN:-}
+  # Read by the worker only: its own /metrics, inside the Compose network. Needs the token above.
+  VIDHI_WORKER_METRICS_PORT: ${VIDHI_WORKER_METRICS_PORT:-0}
   VIDHI_AUTO_MIGRATE: "false"
   VIDHI_INLINE_WORKER: "false"
 

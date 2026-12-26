@@ -135,6 +135,7 @@ def _one_step(db: Session, plan_id: str) -> bool:
     try:
         ctx = jobs._context(db, plan)
         db.info["matter_id"] = plan.matter_id
+        audit.correlation_id.set(plan.id)  # every job of a plan can be found under the plan's id
         jobs.start(db, ctx, step.kind, _params(db, plan, step), plan.matter_id, plan_step_id=step.id)  # commits
     except HTTPException as exc:
         db.rollback()

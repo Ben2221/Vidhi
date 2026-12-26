@@ -77,6 +77,39 @@ def warn_if_row_security_is_off() -> None:
         logging.getLogger("vidhi").warning("The database role bypasses row-level security. See app/row_security.py.")
 
 
+def serve_worker_metrics() -> int | None:
+    """The worker's own counters, such as finished jobs and model calls. The API cannot see them."""
+    import hmac
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from . import metrics
+
+    s = get_settings()
+    if not s.worker_metrics_port:
+        return None
+    if not s.metrics_token:
+        raise RuntimeError("VIDHI_WORKER_METRICS_PORT needs VIDHI_METRICS_TOKEN")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - name set by http.server
+            sent = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+            ok = self.path == "/metrics" and hmac.compare_digest(sent.encode(), s.metrics_token.encode())
+            body = metrics.render().encode() if ok else b"Not found"
+            self.send_response(200 if ok else 404)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("", s.worker_metrics_port), Handler)
+    threading.Thread(target=server.serve_forever, name="metrics", daemon=True).start()
+    return server.server_address[1]
+
+
 # --- logging -----------------------------------------------------------------------------
 
 
@@ -139,18 +172,27 @@ def log_access(method: str, route: str, status: int, started: float) -> float:
 
 def db_gauges() -> list[str]:
     from .metrics import gauge_lines
-    from .models import Document, Job
+    from .accounts import aware
+    from .models import AuditEvent, AuditSeal, Document, Job
 
     db = system_session()
     try:
         by_status = dict(db.execute(select(Document.status, func.count()).group_by(Document.status)).all())
         jobs = dict(db.execute(select(Job.status, func.count()).group_by(Job.status)).all())
         stale_before = datetime.now(timezone.utc) - timedelta(minutes=get_settings().ingestion_stale_minutes)
+        oldest = db.scalar(select(func.min(Job.created_at)).where(Job.status == "queued"))
+        sealed = db.scalar(select(func.max(AuditSeal.created_at)))
+        waiting = db.scalar(select(func.min(AuditEvent.created_at)).where(*([AuditEvent.created_at > sealed] if sealed else [])))
+        now = datetime.now(timezone.utc)
         stale = db.scalar(select(func.count()).where(Document.status == "processing", Document.claimed_at < stale_before)) or 0
     finally:
         db.close()
     statuses = {"queued", "processing", "ready", "failed"} | set(by_status)
-    return (gauge_lines("vidhi_jobs", "Background jobs by status (all tenants).",
+    return (gauge_lines("vidhi_oldest_queued_job_seconds", "How long the first job in the queue has waited.",
+                        {(): (now - aware(oldest)).total_seconds() if oldest else 0.0})
+            + gauge_lines("vidhi_audit_unsealed_seconds", "Age of the oldest audit event without a seal.",
+                          {(): (now - aware(waiting)).total_seconds() if waiting else 0.0})
+            + gauge_lines("vidhi_jobs", "Background jobs by status (all tenants).",
                         {(("status", s),): float(jobs.get(s, 0)) for s in {"queued", "running", "failed"} | set(jobs)})
             + gauge_lines("vidhi_documents", "Documents by ingestion status (all tenants).",
                         {(("status", s),): float(by_status.get(s, 0)) for s in statuses})

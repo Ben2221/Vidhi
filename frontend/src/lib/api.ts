@@ -146,6 +146,8 @@ export type Matter = {
   tags: string[];
   created_at: string;
   updated_at: string;
+  closed_at: string | null;
+  hold_reason: string | null;
   permission: string | null;
   document_count: number | null;
 };

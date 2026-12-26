@@ -250,10 +250,11 @@ def import_holidays(body: HolidayImportIn, ctx: Ctx = Depends(require_tenant_adm
 @router.delete("/court-holidays/{holiday_id}", status_code=204)
 def delete_holiday(holiday_id: str, ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db)):
     h = db.scalar(select(CourtHoliday).where(CourtHoliday.id == holiday_id, CourtHoliday.tenant_id == ctx.tenant_id))
-    if h:
-        db.delete(h)
-        audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="holiday.delete",
-                     resource_type="court_holiday", resource_id=holiday_id)
+    if h is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Holiday not found")
+    db.delete(h)
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="holiday.delete",
+                 resource_type="court_holiday", resource_id=holiday_id)
 
 
 # --- across matters ----------------------------------------------------------------------

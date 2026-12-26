@@ -242,7 +242,7 @@ What is already good: permission checks run before retrieval; cross-firm and mat
 | S1 | Unregistered platform-admin addresses can be claimed | High | Reproduced; fixed |
 | S2 | Quarantined files leave through export (D3) | High | Reproduced; fixed |
 | S3 | Tenant isolation relies on every query being written correctly; there is no row-level security behind it | High | By reading; fixed |
-| S4 | No multi-factor authentication or password reset; 12-hour token in `localStorage`, and signing out does not revoke it | High | By reading; fixed, except that the token is still in `localStorage` |
+| S4 | No multi-factor authentication or password reset; 12-hour token in `localStorage`, and signing out does not revoke it | High | By reading; fixed |
 | S5 | No limit on AI use per user or firm | High | By reading; fixed |
 | S6 | A small Word file can expand enormously: a 199 KB file holding 200 MB passed validation. Parsing has no time or memory limit | Medium | Reproduced; fixed |
 | S7 | Filenames and authority titles are placed unescaped in the prompt, so a crafted filename can forge a source entry. Page text is escaped | Medium | Reproduced; fixed |
@@ -252,8 +252,8 @@ What is already good: permission checks run before retrieval; cross-firm and mat
 | S11 | The only owner can demote themselves, leaving a firm without one | Medium | Reproduced; fixed |
 | S12 | Authority uploads are not scanned for malware and are parsed inside the API process | Medium | By reading; fixed |
 | S13 | Sign-in timing reveals registered emails (about 740 ms against 30 ms). Registration also confirms them and is not throttled | Low | Reproduced; fixed |
-| S14 | The audit log can be altered by the application's database user, and viewing a document is not logged | Low | By reading |
-| S15 | No content security policy on the web application | Low | By reading |
+| S14 | The audit log can be altered by the application's database user, and viewing a document is not logged | Low | By reading; fixed |
+| S15 | No content security policy on the web application | Low | By reading; fixed |
 
 Before live client material is used, the founder also needs to settle matters code cannot: the AI provider's retention and training terms, data location, privacy notice, customer terms, retention periods, and advice from Indian counsel on data protection and professional duties.
 

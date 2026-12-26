@@ -7,7 +7,9 @@ No autonomous agents; every input, output and source id is recorded.
 
 from __future__ import annotations
 
+import logging
 import re
+import time
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -16,7 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from .. import citations, usage
+from .. import citations, metrics, usage
 from ..deps import Ctx
 from ..labels import place
 from ..models import AIExecution, Conversation, Document, DocumentPage, Draft, Matter, MatterEvent, utcnow
@@ -25,6 +27,8 @@ from ..versions import exclusion_notice, superseded
 from . import dates
 from .provider import LLMResult, ProviderUnavailable, get_provider
 from .validation import norm, quote_in, validate_statements
+
+log = logging.getLogger("vidhi.ai")
 
 DISCLAIMER = "AI-assisted draft for review by a qualified advocate. Not legal advice; verify every source."
 
@@ -204,12 +208,23 @@ def generate(db: Session, ctx: Ctx, workflow: str, matter_id: str | None, *, sys
     usage.check(db, ctx.tenant_id, ctx.user_id)
     provider = get_provider()
     db.commit()
+    started = time.perf_counter()
+
+    def done(outcome: str, details: dict) -> None:
+        seconds = time.perf_counter() - started
+        metrics.ai_calls.observe(seconds, workflow, outcome)
+        if provider.name != "offline":  # the provider's own id of the request, for their support; never the text
+            log.info("model call %s %s %.1fs in=%s out=%s request_id=%s", workflow, outcome, seconds, details.get("input_tokens"),
+                     details.get("output_tokens"), details.get("request_id"))
+
     try:
         result = provider.generate_json(system=system, user=user, schema=schema, effort=effort)
     except ProviderUnavailable as exc:
+        done("offline" if provider.name == "offline" else "failed", exc.usage)
         if exc.usage:
             usage.record(db, ctx.tenant_id, ctx.user_id, matter_id, workflow, None, exc)
         raise
+    done("ok", result.usage)
     usage.record(db, ctx.tenant_id, ctx.user_id, matter_id, workflow, result)
     return result
 

@@ -76,6 +76,15 @@ class InviteAcceptIn(LinkIn):
 class PolicyIn(BaseModel):
     viewers_can_export: bool | None = None
     require_admin_mfa: bool | None = None
+    ai_history_days: int | None = Field(default=None, ge=0, le=36500)
+    closed_matter_days: int | None = Field(default=None, ge=0, le=36500)
+
+    @field_validator("ai_history_days", "closed_matter_days")
+    @classmethod
+    def _not_too_short(cls, v: int | None) -> int | None:
+        if v and v < 30:
+            raise ValueError("Use at least 30 days, or 0 to keep everything")
+        return v
 
 
 class PasswordChangeIn(BaseModel):
@@ -184,11 +193,17 @@ class MatterOut(ORM):
     status: str
     parties: list[PartyOut]
     lead_id: str | None = None
+    closed_at: datetime | None = None
+    hold_reason: str | None = None
     tags: list[Any]
     created_at: datetime
     updated_at: datetime
     permission: str | None = None
     document_count: int | None = None
+
+
+class HoldIn(BaseModel):
+    reason: str | None = Field(default=None, min_length=3, max_length=1000)  # null releases the hold
 
 
 class AccessIn(BaseModel):

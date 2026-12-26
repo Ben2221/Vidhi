@@ -8,6 +8,8 @@ Swap `LocalObjectStore` for an S3 implementation in production; callers only use
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -19,6 +21,7 @@ class ObjectStore(Protocol):
     def get(self, key: str) -> bytes: ...
     def delete(self, key: str) -> None: ...
     def exists(self, key: str) -> bool: ...
+    def list(self) -> Iterator[tuple[str, datetime]]: ...  # every key, and when it was stored
 
 
 class LocalObjectStore:
@@ -49,6 +52,11 @@ class LocalObjectStore:
 
     def exists(self, key: str) -> bool:
         return self._path(key).exists()
+
+    def list(self) -> Iterator[tuple[str, datetime]]:
+        for p in self.root.rglob("*"):
+            if p.is_file():
+                yield p.relative_to(self.root).as_posix(), datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
 
 
 class S3ObjectStore:
@@ -92,6 +100,11 @@ class S3ObjectStore:
             if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
                 return False
             raise
+
+    def list(self) -> Iterator[tuple[str, datetime]]:
+        for page in self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=self.prefix):
+            for o in page.get("Contents", []):
+                yield o["Key"][len(self.prefix):], o["LastModified"]
 
 
 def sha256_hex(data: bytes) -> str:

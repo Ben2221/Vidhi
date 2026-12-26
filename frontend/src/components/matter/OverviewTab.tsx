@@ -65,6 +65,7 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
     <div className="grid2" style={{ alignItems: "start" }}>
       <form className="panel stack" onSubmit={save}>
         <h3 style={{ margin: 0 }}>Matter profile</h3>
+        {matter.hold_reason && <div className="notice">On hold: {matter.hold_reason}. Nothing in this matter can be deleted until an owner or admin of the firm releases it.</div>}
         <div><label>Title</label><input value={form.title} onChange={set("title")} disabled={!canEdit} /></div>
         <div><label>Court</label><input value={form.court} onChange={set("court")} disabled={!canEdit} /></div>
         <div><label>Case number</label><input value={form.case_number} onChange={set("case_number")} disabled={!canEdit} /></div>
@@ -148,10 +149,10 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
             <div>
               <button
                 className="danger"
+                disabled={!!matter.hold_reason}
                 onClick={async () => {
                   if (prompt(`Type the matter title to confirm deletion:\n${matter.title}`) === matter.title) {
-                    await api(`/matters/${matter.id}`, { method: "DELETE" });
-                    router.replace("/matters");
+                    await api(`/matters/${matter.id}`, { method: "DELETE" }).then(() => router.replace("/matters"), (x) => setMsg(x.message));
                   }
                 }}
               >

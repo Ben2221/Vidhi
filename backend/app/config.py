@@ -7,6 +7,7 @@ import warnings
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,8 +31,11 @@ class Settings(BaseSettings):
     jwt_secret: str = ""
     jwt_ttl_minutes: int = 60 * 12  # longest a session can last
     session_idle_minutes: int = 120  # a session unused for this long ends
+    signups_per_hour: int = Field(default=10, ge=1)  # new accounts from one network address
     # Encrypts authenticator secrets. Defaults to jwt_secret; set it so that secret can be rotated alone.
     data_key: str = ""
+    # Seals the audit log. Defaults to data_key, then jwt_secret; set it, because a new key cannot check old seals.
+    audit_key: str = ""
     # Every firm's owners and admins must use an authenticator app. Firms can also switch this on themselves.
     require_admin_mfa: bool = False
 
@@ -65,6 +69,8 @@ class Settings(BaseSettings):
     redis_url: str = ""
     # Bearer token Prometheus must send to read /metrics. Unset: /metrics is disabled.
     metrics_token: str = ""
+    # The worker has no API. Set a port to let Prometheus read its metrics, with the same token.
+    worker_metrics_port: int = 0
     log_format: str = "text"  # text | json
 
     # Public base URL of this API, used to build calendar subscription links.
