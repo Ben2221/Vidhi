@@ -1,0 +1,133 @@
+# Local production-like stack: PostgreSQL, Redis, ClamAV, migrations, API, background worker, web.
+# Files are kept on a volume shared by the API and the worker. To use S3 instead, set the VIDHI_S3_* values.
+#   cp .env.compose.example .env   # then set the secrets
+#   docker compose up --build
+# Web: http://localhost:3000   API: http://localhost:8000/docs
+
+x-backend-env: &backend-env
+  VIDHI_ENV: prod
+  # A role that row-level security applies to. Only the migrate service connects as the owner.
+  VIDHI_DATABASE_URL: postgresql+psycopg://vidhi_app:${VIDHI_APP_DB_PASSWORD:?set VIDHI_APP_DB_PASSWORD}@db:5432/vidhi
+  VIDHI_STORAGE_BACKEND: ${VIDHI_STORAGE_BACKEND:-local}
+  VIDHI_STORAGE_DIR: /app/data/objects
+  VIDHI_S3_BUCKET: ${VIDHI_S3_BUCKET:-}
+  VIDHI_S3_ENDPOINT_URL: ${VIDHI_S3_ENDPOINT_URL:-}
+  VIDHI_S3_REGION: ${VIDHI_S3_REGION:-ap-south-1}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  VIDHI_JWT_SECRET: ${VIDHI_JWT_SECRET:?set VIDHI_JWT_SECRET}
+  VIDHI_DATA_KEY: ${VIDHI_DATA_KEY:-}
+  VIDHI_AUDIT_KEY: ${VIDHI_AUDIT_KEY:-}
+  VIDHI_PLATFORM_ADMINS: ${VIDHI_PLATFORM_ADMINS:-}
+  VIDHI_CORS_ORIGINS: http://localhost:3000
+  VIDHI_PUBLIC_API_URL: http://localhost:8000/api
+  VIDHI_PUBLIC_WEB_URL: http://localhost:3000
+  VIDHI_MAIL_BACKEND: ${VIDHI_MAIL_BACKEND:-none}
+  VIDHI_MAIL_FROM: ${VIDHI_MAIL_FROM:-Vidhi <no-reply@localhost>}
+  VIDHI_SMTP_HOST: ${VIDHI_SMTP_HOST:-}
+  VIDHI_SMTP_PORT: ${VIDHI_SMTP_PORT:-587}
+  VIDHI_SMTP_USERNAME: ${VIDHI_SMTP_USERNAME:-}
+  VIDHI_SMTP_PASSWORD: ${VIDHI_SMTP_PASSWORD:-}
+  VIDHI_LLM_PROVIDER: ${VIDHI_LLM_PROVIDER:-anthropic}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  VIDHI_REDIS_URL: redis://redis:6379/0
+  VIDHI_MALWARE_SCANNER: clamav
+  VIDHI_CLAMAV_HOST: clamav
+  VIDHI_MAX_UPLOAD_MB: ${VIDHI_MAX_UPLOAD_MB:-50}
+  VIDHI_LOG_FORMAT: json
+  VIDHI_METRICS_TOKEN: ${VIDHI_METRICS_TOKEN:-}
+  # Read by the worker only: its own /metrics, inside the Compose network. Needs the token above.
+  VIDHI_WORKER_METRICS_PORT: ${VIDHI_WORKER_METRICS_PORT:-0}
+  VIDHI_AUTO_MIGRATE: "false"
+  VIDHI_INLINE_WORKER: "false"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vidhi
+      POSTGRES_USER: vidhi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vidhi -d vidhi"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  clamav:
+    image: clamav/clamav:1.5.5-debian
+    # clamd's default stream limit (25 MB) is below the upload limit; a larger file gets no verdict
+    # and would wait in the queue forever. Set the limits from VIDHI_MAX_UPLOAD_MB (old lines are
+    # removed first, so restarts do not stack them), then start the image's own init.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed -i -E '/^(StreamMaxLength|MaxFileSize|MaxScanSize) /d' /etc/clamav/clamd.conf
+        printf 'StreamMaxLength %sM\nMaxFileSize %sM\nMaxScanSize %sM\n' "$${UPLOAD_MB}" "$${UPLOAD_MB}" "$$(($${UPLOAD_MB} * 4))" >> /etc/clamav/clamd.conf
+        exec /init
+    environment:
+      UPLOAD_MB: ${VIDHI_MAX_UPLOAD_MB:-50}
+    volumes: [clamdb:/var/lib/clamav]
+    healthcheck:
+      # The first start downloads signatures and can take several minutes.
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 300s
+
+  migrate:
+    build: ./backend
+    command: ["sh", "-c", "alembic upgrade head && python -m app.row_security create-role vidhi_app"]
+    environment:
+      <<: *backend-env
+      VIDHI_DATABASE_URL: postgresql+psycopg://vidhi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/vidhi
+      VIDHI_APP_DB_PASSWORD: ${VIDHI_APP_DB_PASSWORD:?set VIDHI_APP_DB_PASSWORD}
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    build: ./backend
+    environment: *backend-env
+    volumes: [objects:/app/data]
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/ready', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment: *backend-env
+    volumes: [objects:/app/data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      clamav: { condition: service_healthy }
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000/api
+    ports: ["3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  objects:
+  clamdb:

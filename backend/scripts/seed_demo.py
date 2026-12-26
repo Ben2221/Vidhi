@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import io
 import sys
+from datetime import date, timedelta
 
 import httpx
 
@@ -43,6 +44,21 @@ PLAINT UNDER ORDER VII RULE 1 OF THE CODE OF CIVIL PROCEDURE, 1908
 
 PRAYER: decree for Rs. 29,50,000 with interest at 18% per annum from the due dates.""",
 ]
+
+
+def order_sheet(hearing: date, next_date: date) -> list[str]:
+    return [f"""IN THE COURT OF THE DISTRICT JUDGE (COMMERCIAL), SAKET, NEW DELHI
+CS (COMM) No. 4521/2024
+FICTIONAL SAMPLE - Meridian Textiles Pvt. Ltd. v. Kaveri Garments LLP
+ORDER SHEET
+
+{hearing.strftime('%d.%m.%Y')}
+Present: Counsel for the Plaintiff. Counsel for the Defendant.
+Written statement filed. Copy supplied. Replication be filed within 30 days.
+Admission and denial of documents to be completed before the next date.
+List for framing of issues on {next_date.strftime('%d.%m.%Y')}.
+(Sample Judge)
+District Judge (Commercial)"""]
 
 
 def pdf(pages: list[str]) -> bytes:
@@ -85,10 +101,18 @@ def main() -> int:
     mid = m.json()["id"]
     d = c.post(f"/matters/{mid}/documents", files={"file": ("plaint_sample.pdf", pdf(CASE_FILE), "application/pdf")})
     d.raise_for_status()
-    c.post(f"/matters/{mid}/tasks", json={"kind": "hearing", "title": "First hearing - admission (sample)", "due_date": "2027-01-15"})
+    today = date.today()
+    last, nxt = today - timedelta(days=3), today + timedelta(days=40)
+    o = c.post(f"/matters/{mid}/documents", files={"file": ("order_sheet_sample.pdf", pdf(order_sheet(last, nxt)), "application/pdf")})
+    o.raise_for_status()
+    c.post(f"/matters/{mid}/tasks", json={"kind": "hearing", "title": "Completion of pleadings (sample)", "due_date": last.isoformat()})
+    c.post(f"/matters/{mid}/tasks", json={"kind": "deadline", "title": "File replication (sample)",
+                                          "due_date": (last + timedelta(days=30)).isoformat()})
     print(f"Demo ready. Sign in as {DEMO_EMAIL} / {DEMO_PASSWORD}")
     print(f"Matter id: {mid}")
     print("Try asking: 'When was the second consignment delivered and is that disputed?'")
+    print("Diary tab: 'Find next dates in orders' picks up the next date from the sample order sheet;")
+    print("the Today board shows the last hearing waiting for its outcome.")
     return 0
 
 

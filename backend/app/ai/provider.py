@@ -19,7 +19,11 @@ log = logging.getLogger("vidhi.ai")
 
 
 class ProviderUnavailable(RuntimeError):
-    pass
+    """No usable answer. `usage` is set when the call was made and paid for all the same."""
+
+    def __init__(self, message: str, *, usage: dict[str, Any] | None = None, provider: str = "", model: str = ""):
+        super().__init__(message)
+        self.usage, self.provider, self.model = usage or {}, provider, model
 
 
 @dataclass
@@ -92,23 +96,27 @@ class AnthropicProvider:
             raise ProviderUnavailable(f"AI provider not configured: {exc}") from exc
         latency = int((time.monotonic() - start) * 1000)
 
-        if resp.stop_reason == "refusal":
-            raise ProviderUnavailable("The model declined this request")
-        if resp.stop_reason == "max_tokens":
-            raise ProviderUnavailable("Model output was truncated; narrow the request")
-        text = next((b.text for b in resp.content if b.type == "text"), None)
-        if text is None:
-            raise ProviderUnavailable("Model returned no text output")
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise ProviderUnavailable("Model returned invalid JSON") from exc
         usage = {
             "input_tokens": resp.usage.input_tokens,
             "output_tokens": resp.usage.output_tokens,
             "request_id": getattr(resp, "_request_id", None),
             "served_by": resp.model,
         }
+
+        def unusable(message: str) -> ProviderUnavailable:
+            return ProviderUnavailable(message, usage=usage, provider=self.name, model=resp.model)
+
+        if resp.stop_reason == "refusal":
+            raise unusable("The model declined this request")
+        if resp.stop_reason == "max_tokens":
+            raise unusable("Model output was truncated; narrow the request")
+        text = next((b.text for b in resp.content if b.type == "text"), None)
+        if text is None:
+            raise unusable("Model returned no text output")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise unusable("Model returned invalid JSON") from exc
         return LLMResult(data=data, provider=self.name, model=resp.model, latency_ms=latency, usage=usage)
 
 

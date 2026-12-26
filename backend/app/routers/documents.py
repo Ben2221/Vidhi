@@ -7,10 +7,12 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Ctx, get_ctx, load_matter
+from ..deps import Ctx, get_ctx, load_matter, refuse_if_held
+from ..downloads import content_disposition, withheld_reason
 from ..ingestion.extract import FileRejected, validate_file
 from ..ingestion.pipeline import enqueue
 from ..models import Document, DocumentPage
+from ..retention import delete_files
 from ..schemas import DocumentOut, DocumentPatch, PageOut
 from ..storage import get_store, sha256_hex, tenant_key
 
@@ -26,11 +28,11 @@ def _load_doc(db: Session, ctx: Ctx, matter_id: str, document_id: str, write: bo
 
 
 @router.post("", response_model=DocumentOut, status_code=201)
-async def upload(matter_id: str, response: Response, file: UploadFile = File(...),
+def upload(matter_id: str, response: Response, file: UploadFile = File(...),
                  ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id, write=True)
     s = get_settings()
-    data = await file.read(s.max_upload_mb * 1024 * 1024 + 1)
+    data = file.file.read(s.max_upload_mb * 1024 * 1024 + 1)
     filename = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:400]
     try:
         ext, content_type = validate_file(filename, data, s.max_upload_mb * 1024 * 1024)
@@ -86,17 +88,25 @@ def get_pages(matter_id: str, document_id: str, page: int | None = Query(default
     stmt = select(DocumentPage).where(DocumentPage.document_id == d.id, DocumentPage.tenant_id == ctx.tenant_id)
     if page:
         stmt = stmt.where(DocumentPage.page_number == page)
-    return db.scalars(stmt.order_by(DocumentPage.page_number)).all()
+    pages = db.scalars(stmt.order_by(DocumentPage.page_number)).all()
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.view", resource_type="document", resource_id=d.id)
+    return pages
 
 
 @router.get("/{document_id}/original")
 def download_original(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = _load_doc(db, ctx, matter_id, document_id)
+    withheld = withheld_reason(d)
+    if withheld == "quarantined":
+        audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.download", resource_type="document",
+                     resource_id=d.id, outcome="denied", detail={"reason": "quarantined"})
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This file was quarantined by the malware scanner and cannot be downloaded")
+    if withheld == "not_scanned":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This file has not been scanned for malware yet")
     data = get_store().get(d.storage_key)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.download", resource_type="document", resource_id=d.id)
-    safe = d.filename.replace('"', "")
     return Response(content=data, media_type=d.content_type,
-                    headers={"Content-Disposition": f'inline; filename="{safe}"', "X-Content-SHA256": d.sha256})
+                    headers={"Content-Disposition": content_disposition(d.filename, inline=True), "X-Content-SHA256": d.sha256})
 
 
 @router.post("/{document_id}/retry", response_model=DocumentOut)
@@ -104,7 +114,7 @@ def retry(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Ses
     d = _load_doc(db, ctx, matter_id, document_id, write=True)
     if d.status not in ("failed", "queued"):
         raise HTTPException(status.HTTP_409_CONFLICT, f"Document is {d.status}")
-    d.status, d.attempts = "queued", 0
+    d.status, d.attempts, d.next_attempt_at = "queued", 0, None
     db.commit()
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.retry", resource_type="document", resource_id=d.id)
     enqueue(d.id)
@@ -114,9 +124,9 @@ def retry(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Ses
 @router.delete("/{document_id}", status_code=204)
 def delete_document(matter_id: str, document_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = _load_doc(db, ctx, matter_id, document_id, write=True)
+    refuse_if_held(load_matter(db, ctx, matter_id))
     key = d.storage_key
     db.delete(d)
     db.commit()
-    if not db.scalar(select(func.count()).select_from(Document).where(Document.storage_key == key)):
-        get_store().delete(key)
+    delete_files(db, {key})
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="document.delete", resource_type="document", resource_id=document_id)

@@ -1,0 +1,67 @@
+# Alerts for Vidhi. What to do about each is in docs/RUNBOOK.md, under the same name.
+# Scrape /metrics of every API instance, and of every worker (VIDHI_WORKER_METRICS_PORT), with the VIDHI_METRICS_TOKEN as bearer token.
+# The thresholds are starting points. Change them once a few weeks of real use show what is normal.
+groups:
+  - name: vidhi
+    rules:
+      - alert: VidhiDown
+        expr: up{job=~"vidhi.*"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations: { summary: "{{ $labels.instance }} does not answer" }
+      - alert: VidhiServerErrors
+        expr: sum(rate(vidhi_http_requests_total{status=~"5.."}[5m])) / sum(rate(vidhi_http_requests_total[5m])) > 0.02
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: "More than 2% of requests fail" }
+      - alert: VidhiSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(vidhi_http_request_duration_seconds_bucket{method="GET"}[10m]))) > 2.5
+        for: 10m
+        labels: { severity: ticket }
+        annotations: { summary: "One page view in twenty takes more than 2.5 seconds" }
+      - alert: VidhiQueueStuck
+        expr: max(vidhi_oldest_queued_job_seconds) > 900
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: "Work has waited more than 15 minutes. Is a worker running?" }
+      - alert: VidhiDocumentsStuck
+        expr: max(vidhi_documents_stale_processing) > 0
+        for: 15m
+        labels: { severity: ticket }
+        annotations: { summary: "Documents were started and not finished" }
+      - alert: VidhiJobsFailing
+        expr: sum(increase(vidhi_jobs_total{outcome="failed"}[30m])) > 5
+        labels: { severity: ticket }
+        annotations: { summary: "Several background jobs failed in half an hour" }
+      - alert: VidhiModelFailing
+        expr: sum(rate(vidhi_ai_call_duration_seconds_count{outcome="failed"}[15m])) / sum(rate(vidhi_ai_call_duration_seconds_count{outcome=~"ok|failed"}[15m])) > 0.2
+        for: 10m
+        labels: { severity: ticket }
+        annotations: { summary: "More than one model call in five fails. People get results without a model" }
+      - alert: VidhiScannerDown
+        expr: sum(increase(vidhi_malware_scanner_errors_total[15m])) > 0
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: "The malware scanner gives no verdict. New documents wait" }
+      - alert: VidhiMalwareFound
+        expr: sum(increase(vidhi_malware_detections_total[1h])) > 0
+        labels: { severity: ticket }
+        annotations: { summary: "An uploaded file was quarantined" }
+      - alert: VidhiSignInThrottlingOff
+        expr: sum(increase(vidhi_ratelimit_backend_errors_total[10m])) > 0
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: "Redis is unreachable, so sign-in attempts are not limited" }
+      - alert: VidhiManyFailedSignIns
+        expr: sum(increase(vidhi_logins_total{outcome!="success"}[15m])) > 100
+        labels: { severity: ticket }
+        annotations: { summary: "Many sign-ins fail. Someone may be guessing passwords" }
+      - alert: VidhiMailFailing
+        expr: sum(increase(vidhi_mail_errors_total[1h])) > 3
+        labels: { severity: ticket }
+        annotations: { summary: "E-mail cannot be sent. Reminders and reset links do not arrive" }
+      - alert: VidhiAuditNotSealed
+        expr: max(vidhi_audit_unsealed_seconds) > 1800
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: "The audit log has had no seal for half an hour" }

@@ -1,13 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, setToken } from "@/lib/api";
+import { api, ApiError, setSignedIn } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [form, setForm] = useState({ organization: "", name: "", email: "", password: "" });
+  const [form, setForm] = useState({ organization: "", name: "", email: "", password: "", code: "" });
+  const [needCode, setNeedCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -18,11 +20,12 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const body = mode === "login" ? { email: form.email, password: form.password } : form;
-      const res = await api<{ access_token: string }>(`/auth/${mode}`, { method: "POST", json: body });
-      setToken(res.access_token);
+      const body = mode === "login" ? { email: form.email, password: form.password, code: form.code || null } : form;
+      await api(`/auth/${mode}`, { method: "POST", json: body });
+      setSignedIn(true);
       router.replace("/matters");
     } catch (err) {
+      if (err instanceof ApiError && err.code === "mfa_required") setNeedCode(true);
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -65,11 +68,18 @@ export default function LoginPage() {
             autoComplete={mode === "login" ? "current-password" : "new-password"}
           />
         </div>
+        {needCode && mode === "login" && (
+          <div>
+            <label htmlFor="code">Authenticator code, or a recovery code</label>
+            <input id="code" value={form.code} onChange={set("code")} required autoComplete="one-time-code" autoFocus />
+          </div>
+        )}
         {error && <div className="error">{error}</div>}
         <button disabled={busy}>{mode === "login" ? "Sign in" : "Create workspace"}</button>
         <button type="button" className="ghost" onClick={() => setMode(mode === "login" ? "register" : "login")}>
           {mode === "login" ? "New chambers? Create a workspace" : "Have an account? Sign in"}
         </button>
+        {mode === "login" && <Link href="/reset" className="small">Forgotten your password?</Link>}
       </form>
       <p className="disclaimer" style={{ marginTop: 16 }}>
         Professional software for legal practitioners. AI output is a draft for review and is not legal advice.

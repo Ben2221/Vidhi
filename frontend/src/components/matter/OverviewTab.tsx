@@ -2,9 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Matter } from "@/lib/api";
-
-type Access = { user_id: string; email: string; name: string; permission: string; expires_at: string | null };
+import NotesAndActivity from "@/components/matter/NotesAndActivity";
+import { api, parseParties, writeParties, type Access, type Client, type Matter } from "@/lib/api";
 
 export default function OverviewTab({ matter, onChange }: { matter: Matter; onChange: () => void }) {
   const router = useRouter();
@@ -16,7 +15,11 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
     jurisdiction: matter.jurisdiction ?? "",
     description: matter.description ?? "",
     status: matter.status,
+    parties: writeParties(matter.parties),
+    lead_id: matter.lead_id ?? "",
   });
+  const [clients, setClients] = useState<Client[]>([]);
+  const [linkTo, setLinkTo] = useState<Record<string, string>>(Object.fromEntries(matter.parties.map((p) => [p.name, p.client_id ?? ""])));
   const [access, setAccess] = useState<Access[]>([]);
   const [share, setShare] = useState({ email: "", permission: "edit" });
   const [msg, setMsg] = useState<string | null>(null);
@@ -26,13 +29,21 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
   const loadAccess = useCallback(() => api<Access[]>(`/matters/${matter.id}/access`).then(setAccess), [matter.id]);
   useEffect(() => {
     loadAccess();
+    api<Client[]>("/clients").then(setClients).catch(() => undefined); // without the list, links can still be read
   }, [loadAccess]);
+  const parties = parseParties(form.parties);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    await api(`/matters/${matter.id}`, { method: "PATCH", json: form });
-    setMsg("Saved");
-    onChange();
+    setMsg(null);
+    try {
+      const json = { ...form, lead_id: form.lead_id || null, parties: parties.map((p) => ({ ...p, client_id: linkTo[p.name] || null })) };
+      await api(`/matters/${matter.id}`, { method: "PATCH", json });
+      setMsg("Saved");
+      onChange();
+    } catch (err) {
+      setMsg((err as Error).message);
+    }
   }
 
   async function grant(e: React.FormEvent) {
@@ -54,6 +65,7 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
     <div className="grid2" style={{ alignItems: "start" }}>
       <form className="panel stack" onSubmit={save}>
         <h3 style={{ margin: 0 }}>Matter profile</h3>
+        {matter.hold_reason && <div className="notice">On hold: {matter.hold_reason}. Nothing in this matter can be deleted until an owner or admin of the firm releases it.</div>}
         <div><label>Title</label><input value={form.title} onChange={set("title")} disabled={!canEdit} /></div>
         <div><label>Court</label><input value={form.court} onChange={set("court")} disabled={!canEdit} /></div>
         <div><label>Case number</label><input value={form.case_number} onChange={set("case_number")} disabled={!canEdit} /></div>
@@ -68,12 +80,28 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
           </select>
         </div>
         <div><label>Notes</label><textarea value={form.description} onChange={set("description")} disabled={!canEdit} /></div>
-        {matter.parties.length > 0 && (
-          <div>
-            <label>Parties</label>
-            {matter.parties.map((p, i) => <div key={i}>{p.name} <span className="muted">{p.role}</span></div>)}
+        <div>
+          <label htmlFor="lead">Responsible</label>
+          <select id="lead" value={form.lead_id} onChange={set("lead_id")} disabled={!canEdit}>
+            <option value="">Nobody named</option>
+            {access.map((a) => <option key={a.user_id} value={a.user_id}>{a.name}</option>)}
+            {form.lead_id && !access.some((a) => a.user_id === form.lead_id) && <option value={form.lead_id}>An owner or admin</option>}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="parties">Parties (one per line, &quot;Name - role&quot;)</label>
+          <textarea id="parties" value={form.parties} onChange={set("parties")} disabled={!canEdit} />
+        </div>
+        {clients.length > 0 && parties.map((p) => (
+          <div key={p.name} className="row small">
+            <span className="grow">{p.name}</span>
+            <select aria-label={`Client record of ${p.name}`} value={linkTo[p.name] ?? ""} onChange={(e) => setLinkTo({ ...linkTo, [p.name]: e.target.value })} disabled={!canEdit} style={{ width: 220 }}>
+              <option value="">Not our client</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>Our client: {c.name}</option>)}
+              {linkTo[p.name] && !clients.some((c) => c.id === linkTo[p.name]) && <option value={linkTo[p.name]}>Our client</option>}
+            </select>
           </div>
-        )}
+        ))}
         {canEdit && <div><button>Save</button> {msg === "Saved" && <span className="muted">Saved</span>}</div>}
       </form>
 
@@ -112,6 +140,8 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
           {msg && msg !== "Saved" && <div className="error">{msg}</div>}
         </div>
 
+        <NotesAndActivity matterId={matter.id} canEdit={canEdit} isOwner={isOwner} />
+
         {isOwner && (
           <div className="panel stack">
             <h3 style={{ margin: 0, color: "var(--bad)" }}>Delete matter</h3>
@@ -119,10 +149,10 @@ export default function OverviewTab({ matter, onChange }: { matter: Matter; onCh
             <div>
               <button
                 className="danger"
+                disabled={!!matter.hold_reason}
                 onClick={async () => {
                   if (prompt(`Type the matter title to confirm deletion:\n${matter.title}`) === matter.title) {
-                    await api(`/matters/${matter.id}`, { method: "DELETE" });
-                    router.replace("/matters");
+                    await api(`/matters/${matter.id}`, { method: "DELETE" }).then(() => router.replace("/matters"), (x) => setMsg(x.message));
                   }
                 }}
               >

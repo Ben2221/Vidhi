@@ -6,7 +6,7 @@ import base64
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import jwt
 
@@ -32,11 +32,18 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(dk, base64.b64decode(hash_b64))
 
 
-def create_token(user_id: str, tenant_id: str) -> str:
-    s = get_settings()
-    now = datetime.now(timezone.utc)
-    payload = {"sub": user_id, "tid": tenant_id, "iat": now, "exp": now + timedelta(minutes=s.jwt_ttl_minutes)}
-    return jwt.encode(payload, s.jwt_secret, algorithm="HS256")
+# Checked when no account matches, so that a failed sign-in takes the same time either way.
+_NO_ACCOUNT = f"pbkdf2_sha512${_ITERATIONS}${base64.b64encode(bytes(16)).decode()}${base64.b64encode(bytes(64)).decode()}"
+
+
+def verify_login(password: str, stored: str | None) -> bool:
+    return verify_password(password, stored or _NO_ACCOUNT) and stored is not None
+
+
+def create_token(user_id: str, tenant_id: str, token_version: int, session_id: str, expires_at: datetime) -> str:
+    payload = {"sub": user_id, "tid": tenant_id, "ver": token_version, "sid": session_id,
+               "iat": datetime.now(timezone.utc), "exp": expires_at}
+    return jwt.encode(payload, get_settings().jwt_secret, algorithm="HS256")
 
 
 def decode_token(token: str) -> dict:

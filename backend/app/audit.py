@@ -32,6 +32,7 @@ def record(
             resource_id=resource_id,
             outcome=outcome,
             correlation_id=correlation_id.get(),
+            matter_id=resource_id if resource_type == "matter" else db.info.get("matter_id"),
             detail=detail or {},
         )
     )

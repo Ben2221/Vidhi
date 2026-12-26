@@ -5,12 +5,15 @@ import { useCallback, useEffect, useState } from "react";
 import AskTab from "@/components/matter/AskTab";
 import ChronologyTab from "@/components/matter/ChronologyTab";
 import DocumentsTab from "@/components/matter/DocumentsTab";
+import DraftingTab from "@/components/matter/DraftingTab";
+import EvidenceTab from "@/components/matter/EvidenceTab";
 import OverviewTab from "@/components/matter/OverviewTab";
+import PlansTab from "@/components/matter/PlansTab";
 import ResearchTab from "@/components/matter/ResearchTab";
 import TasksTab from "@/components/matter/TasksTab";
 import { api, download, type Matter } from "@/lib/api";
 
-const TABS = ["Documents", "Ask", "Chronology", "Research", "Tasks", "Overview & sharing"] as const;
+const TABS = ["Documents", "Ask", "Assistant", "Chronology", "Evidence", "Drafting", "Research", "Diary", "Overview & sharing"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function MatterPage() {
@@ -18,6 +21,11 @@ export default function MatterPage() {
   const [matter, setMatter] = useState<Matter | null>(null);
   const [tab, setTab] = useState<Tab>("Documents");
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (wanted && (TABS as readonly string[]).includes(wanted)) setTab(wanted as Tab);
+  }, []);
 
   const load = useCallback(() => {
     api<Matter>(`/matters/${id}`).then(setMatter).catch((e) => setError(e.message));
@@ -52,9 +60,12 @@ export default function MatterPage() {
       </div>
       {tab === "Documents" && <DocumentsTab matterId={id} canEdit={canEdit} />}
       {tab === "Ask" && <AskTab matterId={id} />}
+      {tab === "Assistant" && <PlansTab matterId={id} canEdit={canEdit} />}
       {tab === "Chronology" && <ChronologyTab matterId={id} canEdit={canEdit} />}
+      {tab === "Evidence" && <EvidenceTab matterId={id} canEdit={canEdit} />}
+      {tab === "Drafting" && <DraftingTab matterId={id} canEdit={canEdit} />}
       {tab === "Research" && <ResearchTab matterId={id} />}
-      {tab === "Tasks" && <TasksTab matterId={id} canEdit={canEdit} />}
+      {tab === "Diary" && <TasksTab matterId={id} canEdit={canEdit} />}
       {tab === "Overview & sharing" && <OverviewTab matter={matter} onChange={load} />}
     </div>
   );

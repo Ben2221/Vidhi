@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import Highlight from "@/components/Highlight";
-import { api, download, type Doc, type Page } from "@/lib/api";
+import { api, download, hasPages, type Doc, type Page } from "@/lib/api";
 
 function Viewer() {
   const { id, docId } = useParams<{ id: string; docId: string }>();
@@ -37,7 +37,7 @@ function Viewer() {
           <Link href={`/matters/${id}`} className="small">← Back to matter</Link>
           <h1>{doc.filename}</h1>
           <div className="muted small">
-            {doc.doc_type.replaceAll("_", " ")} · {doc.page_count} pages · SHA-256 <span className="mono">{doc.sha256}</span> · parser {doc.parser_version}
+            {doc.doc_type.replaceAll("_", " ")} · {doc.page_count} {hasPages(doc.filename) ? "pages" : "parts"} · SHA-256 <span className="mono">{doc.sha256}</span> · parser {doc.parser_version}
           </div>
         </div>
         <button className="secondary" onClick={() => download(`/matters/${id}/documents/${docId}/original`, doc.filename, true)}>
@@ -45,6 +45,11 @@ function Viewer() {
         </button>
       </div>
 
+      {!hasPages(doc.filename) && (
+        <div className="notice small">
+          Word files have no fixed page numbers. The part numbers here are Vidhi's own and will not match pages in your copy.
+        </div>
+      )}
       <div className="notice small" style={{ background: "var(--accent-soft)", color: "var(--accent)", borderColor: "var(--line)" }}>
         Extracted text shown below. Always confirm against the original document before relying on it.
       </div>
@@ -54,7 +59,7 @@ function Viewer() {
         <select value={pageNo} onChange={(e) => go(Number(e.target.value))} style={{ width: 140 }}>
           {pages.map((p) => (
             <option key={p.page_number} value={p.page_number}>
-              Page {p.page_number}{p.low_confidence ? " ⚠" : ""}
+              {hasPages(doc.filename) ? "Page" : "Part"} {p.page_number}{p.low_confidence ? " ⚠" : ""}
             </option>
           ))}
         </select>

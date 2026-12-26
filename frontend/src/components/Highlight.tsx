@@ -7,7 +7,7 @@ export default function Highlight({ text, query }: { text: string; query: string
   if (!re.test(text)) {
     const words = query
       .toLowerCase()
-      .split(/[^a-z0-9\u0900-\u097f]+/)
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
       .filter((w) => w.length > 3);
     if (!words.length) return <>{text}</>;
     re = new RegExp(`(${words.map(esc).join("|")})`, "gi");

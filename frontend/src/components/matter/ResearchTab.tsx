@@ -8,7 +8,7 @@ import { api, type Draft } from "@/lib/api";
 export default function ResearchTab({ matterId }: { matterId: string }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   useEffect(() => {
-    api<Draft[]>(`/drafts?matter_id=${matterId}`).then(setDrafts);
+    api<Draft[]>(`/drafts?matter_id=${matterId}`).then((d) => setDrafts(d.filter((x) => x.kind === "research_note")));
   }, [matterId]);
 
   return (
@@ -16,7 +16,7 @@ export default function ResearchTab({ matterId }: { matterId: string }) {
       <ResearchPanel matterId={matterId} />
       {drafts.length > 0 && (
         <div className="panel">
-          <h3 style={{ marginTop: 0 }}>Research notes and drafts for this matter</h3>
+          <h3 style={{ marginTop: 0 }}>Research notes for this matter</h3>
           <table>
             <tbody>
               {drafts.map((d) => (

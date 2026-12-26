@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, download, type Doc } from "@/lib/api";
+import { api, download, place, type Doc } from "@/lib/api";
 
 const DOC_TYPES = [
   "unclassified", "plaint_or_petition", "written_statement_or_reply", "affidavit", "judgment_or_order",
@@ -10,8 +10,16 @@ const DOC_TYPES = [
 ];
 
 function statusBadge(d: Doc) {
-  const cls = d.status === "ready" ? "ok" : d.status === "failed" ? "bad" : "warn";
-  return <span className={`badge ${cls}`}>{d.status}</span>;
+  const cls = d.status === "ready" ? "ok" : d.status === "failed" || d.status === "quarantined" ? "bad" : "warn";
+  return (
+    <>
+      <span className={`badge ${cls}`}>{d.status}</span>
+      {d.scan_status === "clean" && <span className="badge ok" style={{ marginLeft: 4 }} title="Scanned for malware before it was opened">scanned</span>}
+      {d.status === "queued" && d.next_attempt_at && (
+        <div className="small muted">next try {new Date(d.next_attempt_at).toLocaleTimeString("en-IN")}</div>
+      )}
+    </>
+  );
 }
 
 export default function DocumentsTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {
@@ -88,7 +96,7 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
           {hits.map((h, i) => (
             <div key={i} className="source">
               <Link href={`/matters/${matterId}/documents/${h.document_id}?page=${h.page_number}&q=${encodeURIComponent(q)}`}>
-                {h.filename}, page {h.page_number}
+                {h.filename}, {place(h.filename, h.page_number)}
               </Link>
               <div className="text">{h.text}</div>
             </div>
@@ -96,6 +104,12 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
         </div>
       )}
 
+      {docs.filter((d) => d.status === "ready").length > 1 && (
+        <div className="row">
+          <span className="grow" />
+          <Link href={`/matters/${matterId}/compare`}>Compare two documents</Link>
+        </div>
+      )}
       <div className="panel" style={{ padding: 0 }}>
         <table>
           <thead>
@@ -114,6 +128,14 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
                 <td>
                   {d.status === "ready" ? <Link href={`/matters/${matterId}/documents/${d.id}`}>{d.filename}</Link> : d.filename}
                   {d.version > 1 && <span className="badge" style={{ marginLeft: 6 }}>v{d.version}</span>}
+                  {d.version > 1 && d.status === "ready" && (() => {
+                    const prev = docs.filter((x) => x.filename === d.filename && x.version < d.version && x.status === "ready").sort((a, b) => b.version - a.version)[0];
+                    return prev ? (
+                      <Link href={`/matters/${matterId}/compare?old=${prev.id}&new=${d.id}`} className="small" style={{ marginLeft: 8 }}>
+                        Compare with v{prev.version}
+                      </Link>
+                    ) : null;
+                  })()}
                   <div className="mono muted" title="SHA-256 of the original file">
                     {d.sha256.slice(0, 16)}… · {(d.size_bytes / 1024).toFixed(0)} KB
                   </div>

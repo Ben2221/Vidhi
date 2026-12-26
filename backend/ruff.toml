@@ -1,0 +1,17 @@
+target-version = "py311"
+line-length = 140
+
+[lint]
+# Errors, unused names, likely bugs, and security checks.
+select = ["E", "F", "B", "S", "UP"]
+ignore = [
+  "B008",  # FastAPI declares dependencies in defaults
+  "B904",  # HTTPException replies hide the cause on purpose
+  "B905",
+  "E501",  # long prompt lines and tables read better unbroken
+  "UP017",
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S", "E731", "E741"]
+"migrations/*" = ["E", "S"]

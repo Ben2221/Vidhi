@@ -1,0 +1,63 @@
+{
+  "name": "Sample - fictional commercial recovery (format example; replace with a lawyer-reviewed set)",
+  "documents": [
+    {
+      "id": "plaint",
+      "pages": [
+        "IN THE COURT OF THE DISTRICT JUDGE (COMMERCIAL), SAKET, NEW DELHI\nCS (COMM) No. 4521/2024\nFICTIONAL SAMPLE - Meridian Textiles Pvt. Ltd. ... Plaintiff\nversus\nKaveri Garments LLP ... Defendant\n\nPLAINT UNDER ORDER VII RULE 1 OF THE CODE OF CIVIL PROCEDURE, 1908\n\n1. The Plaintiff supplies dyed cotton fabric. The Defendant manufactures garments.\n2. The parties executed a Supply Agreement dated 05.01.2023 for 40,000 metres of fabric.\n3. Under Clause 7 of the Agreement, payment was due within 45 days of each delivery.",
+        "4. The Plaintiff delivered the first consignment on 14 February 2023 under Invoice No. MT/118\n   for Rs. 18,40,000.\n5. The Plaintiff delivered the second consignment on 3 April 2023 under Invoice No. MT/131\n   for Rs. 21,10,000.\n6. The Defendant paid Rs. 10,00,000 on 30 March 2023 and made no further payment.\n7. The Plaintiff issued a legal notice dated 12.09.2023 demanding Rs. 29,50,000 with interest.",
+        "8. By its reply dated 28 September 2023 the Defendant alleged that the second consignment\n   was delivered on 19 April 2023 and that 6,000 metres were defective.\n9. The Plaintiff denies that any goods were defective. No rejection note was issued within\n   the inspection period of 7 days under Clause 9 of the Agreement.\n10. The cause of action arose on 30 March 2023 and continues.\n\nPRAYER: decree for Rs. 29,50,000 with interest at 18% per annum from the due dates."
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "agreement",
+      "question": "When was the supply agreement executed and for what quantity?",
+      "expect": "answer",
+      "relevant": [{ "doc": "plaint", "page": 1, "contains": "Supply Agreement dated 05.01.2023" }],
+      "must_mention": ["2023", "40,000"]
+    },
+    {
+      "id": "payment-term",
+      "question": "Within how many days of delivery was payment due under Clause 7?",
+      "expect": "answer",
+      "relevant": [{ "doc": "plaint", "page": 1, "contains": "45 days" }],
+      "must_mention": ["45"]
+    },
+    {
+      "id": "delivery-dispute",
+      "question": "When was the second consignment delivered, and does the defendant dispute that date?",
+      "expect": "answer",
+      "relevant": [
+        { "doc": "plaint", "page": 2, "contains": "second consignment on 3 April 2023" },
+        { "doc": "plaint", "page": 3, "contains": "19 April 2023" }
+      ],
+      "must_mention": ["3 April 2023", "19 April 2023"]
+    },
+    {
+      "id": "amount-paid",
+      "question": "How much did the defendant pay and on what date?",
+      "expect": "answer",
+      "relevant": [{ "doc": "plaint", "page": 2, "contains": "paid Rs. 10,00,000" }],
+      "must_mention": ["10,00,000"]
+    },
+    {
+      "id": "inspection",
+      "question": "Was a rejection note issued within the inspection period?",
+      "expect": "answer",
+      "relevant": [{ "doc": "plaint", "page": 3, "contains": "rejection note" }]
+    },
+    {
+      "id": "nf-arbitration",
+      "question": "Does the agreement contain an arbitration clause and where is the seat of arbitration?",
+      "expect": "not_found"
+    },
+    {
+      "id": "nf-gst",
+      "question": "What is the GSTIN of the defendant?",
+      "expect": "not_found"
+    }
+  ],
+  "gates": { "min_recall_at_k": 0.9, "max_fabricated_citations": 0, "min_not_found_accuracy": 1.0 }
+}

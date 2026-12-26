@@ -2,12 +2,18 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api, type MatterEvent } from "@/lib/api";
+import { useMe } from "@/components/Shell";
+import JobStatus from "@/components/JobStatus";
+import { api, follow, place, runJob, type Job, type MatterEvent } from "@/lib/api";
+
+type Extraction = { events_created: number; events_dropped_unverified: number; events_already_reviewed: number; documents: number; mode: string; notice: string | null };
 
 export default function ChronologyTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {
   const [events, setEvents] = useState<MatterEvent[]>([]);
+  const canApprove = !!useMe()?.can_approve;
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
+  const [job, setJob] = useState<Job | undefined>();
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ event_date: "", date_text: "", description: "" });
   const [adding, setAdding] = useState(false);
@@ -17,22 +23,32 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
     load();
   }, [load]);
 
-  async function generate() {
+  // Pick up an extraction that is still running after the page was reloaded.
+  useEffect(() => {
+    if (!canEdit) return;
+    api<Job[]>(`/matters/${matterId}/jobs`).then((jobs) => {
+      const running = jobs.find((j) => j.kind === "chronology");
+      if (running) finish(follow(running as Job<Extraction>, setJob));
+    });
+  }, [matterId, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function finish(work: Promise<Extraction>) {
     setBusy(true);
     setInfo(null);
     try {
-      const r = await api<{ events_created: number; events_dropped_unverified: number; documents: number; mode: string; notice: string | null }>(
-        `/matters/${matterId}/chronology/generate`,
-        { method: "POST" },
-      );
+      const r = await work;
       setInfo(
         `${r.events_created} events suggested from ${r.documents} documents (${r.mode === "ai" ? "AI extraction" : "rule-based extraction"}).` +
           (r.events_dropped_unverified ? ` ${r.events_dropped_unverified} discarded because their quote could not be found in the source.` : "") +
+          (r.events_already_reviewed ? ` ${r.events_already_reviewed} skipped because you have already reviewed them.` : "") +
           (r.notice ? ` ${r.notice}` : ""),
       );
       load();
+    } catch (e) {
+      setInfo((e as Error).message);
     } finally {
       setBusy(false);
+      setJob(undefined);
     }
   }
 
@@ -60,10 +76,11 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
         {canEdit && (
           <>
             <button className="secondary" onClick={() => setAdding(!adding)}>Add event</button>
-            <button onClick={generate} disabled={busy}>{busy ? "Extracting…" : events.length ? "Re-extract suggestions" : "Extract chronology"}</button>
+            <button onClick={() => finish(runJob<Extraction>(`/matters/${matterId}/chronology/generate`, null, setJob))} disabled={busy}>{busy ? "Extracting…" : events.length ? "Re-extract suggestions" : "Extract chronology"}</button>
           </>
         )}
       </div>
+      {busy && <JobStatus job={job} />}
       {info && <div className="notice">{info}</div>}
 
       {adding && (
@@ -102,7 +119,7 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
                   <div className="small" style={{ marginTop: 4 }}>
                     {e.document_id ? (
                       <Link href={`/matters/${matterId}/documents/${e.document_id}?page=${e.page_number}&q=${encodeURIComponent((e.source_quote ?? "").slice(0, 200))}`}>
-                        Open source, page {e.page_number}
+                        Open source, {place(e.document_name, e.page_number)}
                       </Link>
                     ) : (
                       <span className="muted">Manual entry</span>
@@ -117,7 +134,7 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
               <div className="small muted">{e.origin === "ai" ? "AI-extracted" : e.origin === "rule" ? "rule-extracted" : "manual"}</div>
               {canEdit && editing !== e.id && (
                 <div>
-                  {e.review_status !== "approved" && <button className="ghost" onClick={() => patch(e.id, { review_status: "approved" })}>Approve</button>}
+                  {canApprove && e.review_status !== "approved" && <button className="ghost" onClick={() => patch(e.id, { review_status: "approved" })}>Approve</button>}
                   <button
                     className="ghost"
                     onClick={() => {
@@ -127,7 +144,7 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
                   >
                     Edit
                   </button>
-                  <button className="ghost" onClick={() => patch(e.id, { review_status: "rejected" })}>Reject</button>
+                  {canApprove && <button className="ghost" onClick={() => patch(e.id, { review_status: "rejected" })}>Reject</button>}
                 </div>
               )}
             </div>
