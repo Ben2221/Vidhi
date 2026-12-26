@@ -9,13 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import audit
-from .ai import judgments
+from .ai import evidence, judgments
 from .ai.drafting import case_review
 from .ai.provider import ProviderUnavailable
 from .ai.workflows import answer_question, generate_chronology, research_note
 from .deps import Ctx, load_matter
 from .ingestion.authorities import ingest_authority
-from .models import Conversation, Job, LegalAuthority
+from .models import Conversation, Document, Job, LegalAuthority
 
 RESEARCH_FILTERS = ("authority_type", "court", "date_from", "date_to", "as_of")
 
@@ -87,6 +87,32 @@ def compare_judgments(db: Session, ctx: Ctx, matter_id: str | None, params: dict
     return r
 
 
+def facts(db: Session, ctx: Ctx, matter_id: str, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    m = load_matter(db, ctx, matter_id, write=True)
+    r = evidence.extract_facts(db, ctx, m, progress)
+    _audit(db, ctx, "ai.facts", "matter", m.id, facts_created=r["facts_created"], mode=r["mode"])
+    return r
+
+
+def evidence_map(db: Session, ctx: Ctx, matter_id: str, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    m = load_matter(db, ctx, matter_id, write=True)
+    r = evidence.map_evidence(db, ctx, m, progress)
+    _audit(db, ctx, "ai.evidence_map", "matter", m.id, links_created=r["links_created"], mode=r["mode"])
+    return r
+
+
+def statement_comparison(db: Session, ctx: Ctx, matter_id: str, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    m = load_matter(db, ctx, matter_id, write=True)
+    ids = list(dict.fromkeys(params["document_ids"]))
+    ready = set(db.scalars(select(Document.id).where(Document.id.in_(ids), Document.matter_id == m.id, Document.tenant_id == ctx.tenant_id,
+                                                     Document.status == "ready")))
+    if ready != set(ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found, or not read yet")
+    r = evidence.compare_statements(db, ctx, m, ids, params.get("topic"))
+    _audit(db, ctx, "ai.statement_comparison", "matter", m.id, created=r["created"], mode=r["mode"])
+    return r
+
+
 def _ai(fn):
     return lambda db, ctx, job, progress: fn(db, ctx, job.matter_id, job.params, progress)
 
@@ -100,6 +126,9 @@ HANDLERS = {
     "chronology": _ai(chronology),
     "case_review": _ai(review),
     "research_note": _ai(research),
+    "facts": _ai(facts),
+    "evidence_map": _ai(evidence_map),
+    "statement_comparison": _ai(statement_comparison),
     "judgment_summary": _ai(judgment_summary),
     "case_comparison": _ai(compare_judgments),
     "ingest_authority": _authority,

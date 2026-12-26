@@ -136,14 +136,14 @@ _REFERENCE = re.compile(
 )
 
 
-def _case_file(db: Session, ctx: Ctx, matter: Matter) -> tuple[list[Passage], list[str], dict[str, Document]]:
+def _case_file(db: Session, ctx: Ctx, matter: Matter, only: set[str] | None = None) -> tuple[list[Passage], list[str], dict[str, Document]]:
     older = superseded(db, ctx.tenant_id, matter.id)
     docs = db.scalars(select(Document).where(Document.matter_id == matter.id, Document.tenant_id == ctx.tenant_id,
                                              Document.status == "ready").order_by(Document.created_at)).all()
     passages: list[Passage] = []
     omitted: list[str] = []
     used = 0
-    for doc in (d for d in docs if d.id not in older):
+    for doc in (d for d in docs if (d.id in only if only else d.id not in older)):
         pages = db.scalars(select(DocumentPage).where(DocumentPage.document_id == doc.id)
                            .order_by(DocumentPage.page_number)).all()
         size = sum(len(p.text) for p in pages)

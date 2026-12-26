@@ -266,6 +266,62 @@ class Task(TimestampMixin, Base):
         select(Document.filename).where(Document.id == document_id).correlate_except(Document).scalar_subquery())
 
 
+class Fact(TimestampMixin, Base):
+    """Something a document or a person says happened. Recording it does not mean that it is true."""
+
+    __tablename__ = "facts"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(12), default="fact")  # allegation | admission | denial | fact
+    side: Mapped[str] = mapped_column(String(12), default="unknown")  # claimant | defendant | other | unknown
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    source_quote: Mapped[str | None] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(10))  # ai | rule | manual
+    review_status: Mapped[str] = mapped_column(String(12), default="suggested")  # suggested | approved | rejected
+    checks: Mapped[list[Any]] = mapped_column(default=list)
+    reviewed_by: Mapped[str | None] = mapped_column(String(32))
+    document_name: Mapped[str | None] = column_property(
+        select(Document.filename).where(Document.id == document_id).correlate_except(Document).scalar_subquery())
+
+
+class EvidenceLink(TimestampMixin, Base):
+    """What one page of a document has to do with one fact."""
+
+    __tablename__ = "evidence_links"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    fact_id: Mapped[str] = mapped_column(ForeignKey("facts.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    quote: Mapped[str] = mapped_column(Text)
+    relation: Mapped[str] = mapped_column(String(12))  # supports | contradicts | mentions
+    explanation: Mapped[str | None] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(10))
+    review_status: Mapped[str] = mapped_column(String(12), default="suggested")
+    reviewed_by: Mapped[str | None] = mapped_column(String(32))
+
+
+class Finding(TimestampMixin, Base):
+    """A possible inconsistency between statements, or evidence that seems to be missing. Never a conclusion."""
+
+    __tablename__ = "findings"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # inconsistency | missing
+    text: Mapped[str] = mapped_column(Text)
+    citations: Mapped[list[Any]] = mapped_column(default=list)  # document_id, filename, page_number, quote
+    checks: Mapped[list[Any]] = mapped_column(default=list)
+    origin: Mapped[str] = mapped_column(String(10))
+    review_status: Mapped[str] = mapped_column(String(12), default="suggested")
+    note: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[str | None] = mapped_column(String(32))
+
+
 class CourtHoliday(TimestampMixin, Base):
     """A day a court is closed. court == "" means every court the chambers appears in."""
 

@@ -46,6 +46,7 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Judgments: paragraph references, AI summary with checked quotations, comparison of two to four, later treatment (suggested by rule, confirmed by a corpus administrator) | Done |
 | Statutes: one entry per section or rule, with dates in force where recorded | Done |
 | Saved conversations about a matter, private to the person who asked, with follow-up questions | Done |
+| Evidence: facts stated by each side with their source, links to documents that support or contradict them, a matrix that shows gaps, and comparison of statements; each item reviewed on its own | Done |
 | Vector retrieval, SSO, client portal, court-status feeds, drafting templates | Not built yet (later roadmap phases) |
 
 ## Architecture
@@ -67,6 +68,7 @@ backend/   FastAPI modular monolith
     citations.py        recognises and resolves case citations; how judgments treat each other
     ai/provider.py      model-provider abstraction (Anthropic Claude, or offline)
     ai/workflows.py     matter Q&A, chronology, research note: fixed, auditable workflows
+    ai/evidence.py      facts, evidence links, matrix, statement comparison
     ai/judgments.py     judgment summaries and comparisons
     ai/validation.py    deterministic citation verification
     routers/            HTTP API under /api

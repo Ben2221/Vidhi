@@ -82,15 +82,15 @@ Do these first. They are independent, so each can be its own commit.
 
 ## Phase 3: Evidence intelligence
 
-1. Tables for facts, evidence items and the links between them (supports, contradicts, mentions), each with document, page, quotation and review status.
-2. Fact extraction as a background job, reusing the evidence pack and validation.
-3. Evidence matrix: allegations down the side, documents across, gaps visible.
-4. Statement comparison across pleadings, notices, replies and witness statements.
-5. Review of each finding individually; approved facts become available to drafting.
+1. Done: tables for facts, evidence items and the links between them (supports, contradicts, mentions), each with document, page, quotation and review status.
+2. Done: fact extraction as a background job. Without a model, numbered paragraphs of pleadings are listed as they stand.
+3. Done: evidence matrix: allegations down the side, documents across, gaps visible.
+4. Done: statement comparison across any one to eight documents. Without a model, only similar events with different dates and documents that are mentioned but not on file are listed.
+5. Done: each fact, link and finding is reviewed on its own, and only approved ones reach the exported matrix. Running the extraction again keeps every decision.
 
-Findings are worded as possible inconsistencies. Vidhi never concludes fraud, perjury or misconduct.
+Findings are worded as possible inconsistencies. Vidhi never concludes fraud, perjury or misconduct: the prompt forbids it, and a check marks words such as "forged" or "lied" unless the quoted document uses them.
 
-**Exit criteria:** precision and recall of contradiction flags measured on advocate-labelled files; every cell in the matrix opens its source page.
+**Exit criteria:** precision and recall of contradiction flags measured on advocate-labelled files; every cell in the matrix opens its source page. The second is met. The first is not: it needs files labelled by an advocate, and no run with the live model has been made.
 
 ## Phase 4: Drafting
 

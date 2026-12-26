@@ -13,9 +13,9 @@ from .. import audit
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, firm_policy, get_ctx, load_matter, matter_permission
 from ..downloads import content_disposition, safe_filename, withheld_reason
-from ..models import Document, DocumentPage, Draft, Matter, MatterAccess, MatterEvent, Membership, Task, User
+from ..models import Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, Membership, Task, User
 from ..retrieval import search_matter
-from ..schemas import AccessIn, AccessOut, MatterIn, MatterOut, MatterPatch
+from ..schemas import AccessIn, AccessOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch
 from ..storage import get_store
 
 router = APIRouter(prefix="/matters", tags=["matters"])
@@ -201,6 +201,13 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
         ], ensure_ascii=False, indent=1))
         tasks = db.scalars(select(Task).where(Task.matter_id == m.id)).all()
         zf.writestr("tasks.json", json.dumps([{"kind": t.kind, "title": t.title, "due": t.due_date, "status": t.status, "notes": t.notes} for t in tasks], indent=1))
+        facts = db.scalars(select(Fact).where(Fact.matter_id == m.id)).all()
+        links = db.scalars(select(EvidenceLink).where(EvidenceLink.matter_id == m.id)).all()
+        findings = db.scalars(select(Finding).where(Finding.matter_id == m.id)).all()
+        zf.writestr("evidence.json", json.dumps({
+            "facts": [FactOut.model_validate(x).model_dump(mode="json") for x in facts],
+            "links": [EvidenceLinkOut.model_validate(x).model_dump(mode="json") for x in links],
+            "findings": [FindingOut.model_validate(x).model_dump(mode="json") for x in findings]}, ensure_ascii=False, indent=1))
         for dr in db.scalars(select(Draft).where(Draft.matter_id == m.id)).all():
             zf.writestr(f"drafts/{dr.id}.md", dr.content)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.export", resource_type="matter", resource_id=m.id,

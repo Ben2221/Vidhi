@@ -32,6 +32,9 @@ const KIND_LABEL: Record<string, string> = {
   list_of_dates: "List of dates",
   case_review: "Case review",
   research_note: "Research note",
+  evidence_matrix: "Evidence matrix",
+  case_comparison: "Case comparison",
+  comparison: "Document comparison",
 };
 
 export default function DraftingTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {

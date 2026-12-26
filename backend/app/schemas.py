@@ -305,6 +305,91 @@ class EventOut(ORM):
     created_at: datetime
 
 
+# --- evidence ---
+FactKind = Literal["allegation", "admission", "denial", "fact"]
+Side = Literal["claimant", "defendant", "other", "unknown"]
+Relation = Literal["supports", "contradicts", "mentions"]
+Review = Literal["suggested", "approved", "rejected"]
+
+
+class FactIn(BaseModel):
+    text: str = Field(min_length=5, max_length=2000)
+    kind: FactKind = "fact"
+    side: Side = "unknown"
+
+
+class FactPatch(BaseModel):
+    text: str | None = Field(default=None, min_length=5, max_length=2000)
+    kind: FactKind | None = None
+    side: Side | None = None
+    review_status: Review | None = None
+
+
+class FactOut(ORM):
+    id: str
+    text: str
+    kind: str
+    side: str
+    document_id: str | None
+    document_name: str | None
+    page_number: int | None
+    source_quote: str | None
+    origin: str
+    review_status: str
+    checks: list[Any]
+    created_at: datetime
+
+
+class EvidenceLinkIn(BaseModel):
+    fact_id: str
+    document_id: str
+    page_number: int = Field(ge=1)
+    quote: str = Field(min_length=8, max_length=1000)
+    relation: Relation
+    explanation: str | None = Field(default=None, max_length=1000)
+
+
+class EvidenceLinkPatch(BaseModel):
+    relation: Relation | None = None
+    explanation: str | None = Field(default=None, max_length=1000)
+    review_status: Review | None = None
+
+
+class EvidenceLinkOut(ORM):
+    id: str
+    fact_id: str
+    document_id: str
+    page_number: int
+    quote: str
+    relation: str
+    explanation: str | None
+    origin: str
+    review_status: str
+
+
+class CompareStatementsIn(BaseModel):
+    document_ids: list[str] = Field(min_length=1, max_length=8)
+    topic: str | None = Field(default=None, max_length=500)
+
+
+class FindingPatch(BaseModel):
+    text: str | None = Field(default=None, min_length=5, max_length=2000)
+    note: str | None = Field(default=None, max_length=2000)
+    review_status: Review | None = None
+
+
+class FindingOut(ORM):
+    id: str
+    kind: str
+    text: str
+    citations: list[Any]
+    checks: list[Any]
+    origin: str
+    review_status: str
+    note: str | None
+    created_at: datetime
+
+
 # --- drafting ---
 class ListOfDatesIn(BaseModel):
     include_unreviewed: bool = False

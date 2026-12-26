@@ -128,9 +128,9 @@ def _sig(desc: str) -> set[str]:
     return {w for w in _WORD.findall(desc.lower()) if w not in _IGNORE}
 
 
-def find_conflicts(events: list[dict], threshold: float = 0.55) -> dict[int, str]:
-    """Flag pairs that describe a similar event with different dates. Candidates only, not conclusions."""
-    notes: dict[int, list[str]] = {}
+def conflicting_pairs(events: list[dict], threshold: float = 0.55) -> list[tuple[int, int]]:
+    """Pairs that describe a similar event with different dates. Candidates only, not conclusions."""
+    pairs = []
     sigs = [_sig(e["description"]) for e in events]
     for i in range(len(events)):
         for j in range(i + 1, len(events)):
@@ -144,6 +144,14 @@ def find_conflicts(events: list[dict], threshold: float = 0.55) -> dict[int, str
                 continue  # "first consignment" vs "second consignment" are different events
             jac = len(si & sj) / len(si | sj)
             if jac >= threshold:
-                notes.setdefault(i, []).append(f"Similar event dated {b['event_date']} ({b.get('where', 'another source')})")
-                notes.setdefault(j, []).append(f"Similar event dated {a['event_date']} ({a.get('where', 'another source')})")
+                pairs.append((i, j))
+    return pairs
+
+
+def find_conflicts(events: list[dict]) -> dict[int, str]:
+    notes: dict[int, list[str]] = {}
+    for i, j in conflicting_pairs(events):
+        a, b = events[i], events[j]
+        notes.setdefault(i, []).append(f"Similar event dated {b['event_date']} ({b.get('where', 'another source')})")
+        notes.setdefault(j, []).append(f"Similar event dated {a['event_date']} ({a.get('where', 'another source')})")
     return {k: "Possible conflict: " + "; ".join(v[:3]) for k, v in notes.items()}

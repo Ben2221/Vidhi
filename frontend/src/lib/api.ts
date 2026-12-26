@@ -38,7 +38,8 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     body = JSON.stringify(init.json);
   }
   const res = await fetch(`${API_URL}${path}`, { ...init, headers, body });
-  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
+  // A late answer to a request from before signing out must not reload the page the user is on now.
+  if (res.status === 401 && token && getToken() === token && !path.startsWith("/auth/")) {
     setToken(null);
     window.location.href = "/login";
   }
@@ -349,4 +350,46 @@ export type CompareResult = {
   ocr_note: string | null;
   changes: CompareChange[];
   draft_id?: string;
+};
+
+export type Fact = {
+  id: string;
+  text: string;
+  kind: string;
+  side: string;
+  document_id: string | null;
+  document_name: string | null;
+  page_number: number | null;
+  source_quote: string | null;
+  origin: string;
+  review_status: string;
+  checks: string[];
+};
+
+export type EvidenceLink = {
+  id: string;
+  fact_id: string;
+  document_id: string;
+  page_number: number;
+  quote: string;
+  relation: "supports" | "contradicts" | "mentions";
+  explanation: string | null;
+  origin: string;
+  review_status: string;
+};
+
+export type Matrix = {
+  documents: { id: string; filename: string; doc_type: string }[];
+  rows: { fact: Fact; links: EvidenceLink[]; state: string; gap: boolean }[];
+};
+
+export type Finding = {
+  id: string;
+  kind: "inconsistency" | "missing";
+  text: string;
+  citations: { document_id: string; filename: string; page_number: number; quote: string }[];
+  checks: string[];
+  origin: string;
+  review_status: string;
+  note: string | null;
 };

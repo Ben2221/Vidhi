@@ -151,3 +151,42 @@ test("research: sections, citations and a warning about later treatment", async 
   await page.locator(".source").getByRole("link", { name: "Omega v. Sigma" }).first().click();
   await expect(page.locator(".error")).toContainText("Overruled by Alpha v. Beta");
 });
+
+test("evidence: facts, a link to a page, and statements that differ", async ({ page }) => {
+  await register(page);
+  await newMatter(page, "Himgiri v. Sutlej");
+  await tab(page, "Documents");
+  const lines = {
+    "plaint.pdf": ["PLAINT", "The plaintiff most respectfully states in this plaint and petition:", "1. The second lot of yarn was delivered to the defendant on 16 August 2022."],
+    "reply.pdf": ["WRITTEN STATEMENT", "This written statement and reply is filed by the defendant.", "1. The second lot of yarn was delivered to the defendant on 24 August 2022."],
+  };
+  for (const [name, text] of Object.entries(lines)) {
+    await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "application/pdf", buffer: pdf([text]) });
+    await expect(page.getByRole("link", { name })).toBeVisible({ timeout: 30_000 });
+  }
+  await expect(page.getByText("ready", { exact: true })).toHaveCount(2, { timeout: 30_000 });
+
+  await tab(page, "Evidence");
+  await page.getByRole("button", { name: "Find facts" }).click();
+  await expect(page.getByTestId("fact")).toHaveCount(2, { timeout: 30_000 });
+  const first = page.getByTestId("fact").filter({ hasText: "16 August 2022" });
+  await first.getByRole("button", { name: "Add evidence" }).click();
+  await first.getByLabel("Document").selectOption({ label: "reply.pdf" });
+  await first.getByLabel("Relation").selectOption("contradicts");
+  await first.getByLabel("Quotation").fill("words that are not on the page");
+  await first.getByRole("button", { name: "Save link" }).click();
+  await expect(page.getByText("The quotation was not found on that page")).toBeVisible();
+  await first.getByLabel("Quotation").fill("delivered to the defendant on 24 August 2022");
+  await first.getByRole("button", { name: "Save link" }).click();
+  await expect(first.getByRole("link", { name: "reply.pdf, page 1" })).toBeVisible();
+  await first.getByRole("button", { name: "Approve" }).click();
+
+  await page.getByLabel("plaint.pdf").check();
+  await page.getByLabel("reply.pdf").check();
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(page.getByTestId("finding").first()).toContainText("may be the same event", { timeout: 30_000 });
+
+  await page.getByRole("button", { name: "Matrix as draft" }).click();
+  await expect(page.getByText("Evidence matrix").first()).toBeVisible();
+  await expect(page.getByText("reply.pdf").first()).toBeVisible();
+});

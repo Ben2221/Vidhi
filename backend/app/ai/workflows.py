@@ -126,7 +126,7 @@ RESEARCH_SCHEMA = {
 # --- helpers ---------------------------------------------------------------------------
 
 
-_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus|earlier|template|facts)\b)", re.IGNORECASE)
+_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus|earlier|template|facts?)\b)", re.IGNORECASE)
 
 
 def _safe(text: str) -> str:
