@@ -1,6 +1,6 @@
 # Vidhi architecture audit
 
-Audited on 26 December 2026 at commit `ba07ad3`. Findings describe that commit; D2, D3 (S2), D5, S1 and S7 have since been fixed and are marked below. The development sequence that follows from this audit is in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).
+Audited on 26 December 2026 at commit `ba07ad3`. Findings describe that commit; fixes made since are marked below. The development sequence that follows from this audit is in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md).
 
 ## Summary
 
@@ -177,15 +177,15 @@ The `origin` field on tasks already separates manually entered dates from extrac
 
 | # | Issue | Why it matters |
 |---|---|---|
-| T1 | **AI work runs inside the HTTP request.** Chronology calls the model in sequence for each part of each document. | Large files will hit proxy timeouts, and progress cannot be shown or cancelled. |
-| T2 | **Chronology holds a database transaction open during model calls.** It deletes old suggestions first and commits at the end. | On SQLite this blocks other writers; on PostgreSQL it holds row locks and a connection. By reading. |
+| T1 | Fixed. **AI work runs inside the HTTP request.** Chronology calls the model in sequence for each part of each document. | Large files will hit proxy timeouts, and progress cannot be shown or cancelled. |
+| T2 | Fixed. **Chronology holds a database transaction open during model calls.** It deletes old suggestions first and commits at the end. | On SQLite this blocks other writers; on PostgreSQL it holds row locks and a connection. By reading. |
 | T3 | **Search loads and scores every passage on each request.** Scoring alone took 0.45 s for 500 passages and 2.3 s for 3,000 on the audit machine. | Acceptable for one matter, not for a legal corpus shared by all firms. |
-| T4 | **Upload handlers block the event loop.** `upload` and `add_authority` are `async` but do synchronous database, storage and parsing work. | One large file delays every other request on that instance. By reading. |
-| T5 | **Python dependencies are not locked.** Only minimum versions are given; Compose uses `latest` MinIO images. | Builds are not repeatable. |
-| T6 | **No linting, frontend tests or dependency scanning in CI.** | Regressions in the interface go unnoticed. |
-| T7 | **Uneven records.** Chronology stores token usage for its first call only. Creating a task logs an audit event with no task id (reproduced). | Cost and audit figures are incomplete. |
-| T8 | **Matter list makes extra queries per matter; exports are built in memory.** | Slow for large firms and large files. |
-| T9 | **Word documents get invented page numbers** (about 3,000 characters each), and table text is moved to the end. | A citation to "page 4" of a Word file will not match the lawyer's copy, and nothing in the interface says so. |
+| T4 | Fixed. **Upload handlers block the event loop.** `upload` and `add_authority` are `async` but do synchronous database, storage and parsing work. | One large file delays every other request on that instance. By reading. |
+| T5 | Fixed. **Python dependencies are not locked.** Only minimum versions are given; Compose uses `latest` MinIO images, which have since been removed from Docker Hub; Compose now uses a volume. | Builds are not repeatable. |
+| T6 | Fixed. **No linting, frontend tests or dependency scanning in CI.** | Regressions in the interface go unnoticed. |
+| T7 | Fixed. **Uneven records.** Chronology stores token usage for its first call only. Creating a task logs an audit event with no task id (reproduced). | Cost and audit figures are incomplete. |
+| T8 | Fixed. **Matter list makes extra queries per matter; exports are built in memory.** | Slow for large firms and large files. |
+| T9 | Fixed. **Word documents get invented page numbers** (about 3,000 characters each), and table text is moved to the end. | A citation to "page 4" of a Word file will not match the lawyer's copy, and nothing in the interface says so. |
 
 ## 4. Defects
 
@@ -241,16 +241,16 @@ What is already good: permission checks run before retrieval; cross-firm and mat
 |---|---|---|---|
 | S1 | Unregistered platform-admin addresses can be claimed | High | Reproduced; fixed |
 | S2 | Quarantined files leave through export (D3) | High | Reproduced; fixed |
-| S3 | Tenant isolation relies on every query being written correctly; there is no row-level security behind it | High | By reading |
+| S3 | Tenant isolation relies on every query being written correctly; there is no row-level security behind it | High | By reading; fixed |
 | S4 | No multi-factor authentication or password reset; 12-hour token in `localStorage`, and signing out does not revoke it | High | By reading; fixed, except that the token is still in `localStorage` |
-| S5 | No limit on AI use per user or firm | High | By reading |
+| S5 | No limit on AI use per user or firm | High | By reading; fixed |
 | S6 | A small Word file can expand enormously: a 199 KB file holding 200 MB passed validation. Parsing has no time or memory limit | Medium | Reproduced; fixed |
 | S7 | Filenames and authority titles are placed unescaped in the prompt, so a crafted filename can forge a source entry. Page text is escaped | Medium | Reproduced; fixed |
 | S8 | Approval is not consistently restricted: staff can approve chronology events, though not drafts. Renaming an approved draft keeps its approval | Medium | Reproduced; fixed |
 | S9 | View-only users can add research drafts to a matter and export the whole file | Medium | Reproduced; fixed |
 | S10 | An admin can add another firm's user without consent and sees that person's name. Sign-in always opens the oldest membership, with no way to switch | Medium | Reproduced; fixed |
 | S11 | The only owner can demote themselves, leaving a firm without one | Medium | Reproduced; fixed |
-| S12 | Authority uploads are not scanned for malware and are parsed inside the API process | Medium | By reading |
+| S12 | Authority uploads are not scanned for malware and are parsed inside the API process | Medium | By reading; fixed |
 | S13 | Sign-in timing reveals registered emails (about 740 ms against 30 ms). Registration also confirms them and is not throttled | Low | Reproduced; fixed |
 | S14 | The audit log can be altered by the application's database user, and viewing a document is not logged | Low | By reading |
 | S15 | No content security policy on the web application | Low | By reading |

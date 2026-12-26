@@ -193,13 +193,13 @@ def test_registering_a_listed_address_gives_no_platform_rights(register, monkeyp
 
 
 def test_grant_needs_a_listed_registered_address(register):
-    from app.db import session_factory
+    from app.db import system_session
     from app.platform_admin import main
 
     assert main(["grant", "admin@vidhi-platform.in", "--yes"]) == 1  # not registered
     api = register("other@chambers.in")
     assert main(["grant", "other@chambers.in", "--yes"]) == 1  # not in VIDHI_PLATFORM_ADMINS
-    with session_factory()() as db:  # confirmation alone is not enough either
+    with system_session() as db:  # confirmation alone is not enough either
         db.query(User).filter_by(email="other@chambers.in").one().platform_admin_confirmed = True
         db.commit()
     assert not _is_admin(api)

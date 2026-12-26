@@ -102,7 +102,7 @@ def _run(bench: dict[str, Any], base_dir: Path, k: int) -> dict[str, Any]:
     from ..ai.provider import get_provider
     from ..ai.workflows import answer_question
     from ..config import get_settings
-    from ..db import init_db, session_factory
+    from ..db import init_db, system_session
     from ..deps import Ctx
     from ..ingestion.extract import validate_file
     from ..ingestion.pipeline import drain_queue
@@ -111,9 +111,9 @@ def _run(bench: dict[str, Any], base_dir: Path, k: int) -> dict[str, Any]:
     from ..storage import get_store, sha256_hex, tenant_key
 
     init_db()
-    db = session_factory()()
+    db = system_session()
     tenant = Tenant(name="eval")
-    user = User(email="eval@vidhi-eval.in", name="Eval", password_hash="!")
+    user = User(email="eval@vidhi-eval.in", name="Eval", password_hash="!")  # noqa: S106 - cannot sign in
     db.add_all([tenant, user])
     db.flush()
     db.add(Membership(tenant_id=tenant.id, user_id=user.id, role="owner"))

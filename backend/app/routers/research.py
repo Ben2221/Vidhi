@@ -8,17 +8,15 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from .. import audit
-from ..ai.workflows import research_note
+from .. import audit, job_handlers, jobs
 from ..config import get_settings
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_approver, require_platform_admin
 from ..downloads import content_disposition, safe_filename
 from ..ingestion.extract import FileRejected, validate_file
-from ..ingestion.pipeline import PARSER_VERSION, build_authority_passages
 from ..models import AuthorityPassage, Draft, LegalAuthority, LegalSource
 from ..retrieval import search_authorities
-from ..schemas import AuthorityOut, DraftOut, DraftPatch, ResearchIn, SourceIn, SourceOut
+from ..schemas import AuthorityOut, DraftOut, DraftPatch, JobOut, ResearchIn, SourceIn, SourceOut
 from ..storage import corpus_key, get_store, sha256_hex
 
 router = APIRouter(tags=["research"])
@@ -46,13 +44,15 @@ def research_search(
 
 
 @router.post("/research/notes")
-def create_note(body: ResearchIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    matter = load_matter(db, ctx, body.matter_id, write=True) if body.matter_id else None
-    filters = {k: v for k, v in body.model_dump(include={"authority_type", "court", "date_from", "date_to", "as_of"}).items() if v}
-    result = research_note(db, ctx, body.question, matter, filters)
-    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.research_note", resource_type="draft",
-                 resource_id=result["draft_id"], detail={"matter_id": body.matter_id, "validation": result["validation"]})
-    return result
+def create_note(body: ResearchIn, response: Response, background: bool = False, ctx: Ctx = Depends(get_ctx),
+                db: Session = Depends(get_db)):
+    params = body.model_dump(exclude={"matter_id"})
+    if not background:
+        return job_handlers.research(db, ctx, body.matter_id, params)
+    if body.matter_id:
+        load_matter(db, ctx, body.matter_id, write=True)
+    response.status_code = status.HTTP_202_ACCEPTED
+    return JobOut.model_validate(jobs.start(db, ctx, "research_note", params, body.matter_id))
 
 
 def _load_draft(db: Session, ctx: Ctx, draft_id: str, write: bool = False) -> Draft:
@@ -152,7 +152,9 @@ def update_source(source_id: str, body: SourceIn, ctx: Ctx = Depends(require_pla
 def list_authorities(q: str | None = None, include_superseded: bool = False, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     stmt = select(LegalAuthority)
     if not include_superseded:
-        stmt = stmt.where(LegalAuthority.is_current.is_(True))
+        # Platform admins also see uploads that are still being read, or failed.
+        current = LegalAuthority.is_current.is_(True)
+        stmt = stmt.where(or_(current, LegalAuthority.status != "ready") if ctx.is_platform_admin else current)
     if q:
         stmt = stmt.where(or_(LegalAuthority.title.ilike(f"%{q}%"), LegalAuthority.citation.ilike(f"%{q}%")))
     return db.scalars(stmt.order_by(LegalAuthority.created_at.desc()).limit(500)).all()
@@ -181,12 +183,14 @@ def authority_original(authority_id: str, ctx: Ctx = Depends(get_ctx), db: Sessi
     a = db.get(LegalAuthority, authority_id)
     if a is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Authority not found")
+    if a.status == "quarantined" or a.scan_status == "pending":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This file has not passed the malware check")
     media = "application/pdf" if a.storage_key.endswith(".pdf") else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     return Response(get_store().get(a.storage_key), media_type=media, headers={"X-Content-SHA256": a.sha256})
 
 
 @router.post("/corpus/authorities", response_model=AuthorityOut, status_code=201)
-async def add_authority(
+def add_authority(
     file: UploadFile = File(...),
     source_id: str = Form(...),
     authority_type: str = Form(...),
@@ -211,13 +215,17 @@ async def add_authority(
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Source terms must be reviewed (and not restricted) before ingesting material from it")
     s = get_settings()
-    data = await file.read(s.max_upload_mb * 1024 * 1024 + 1)
+    data = file.file.read(s.max_upload_mb * 1024 * 1024 + 1)
     try:
         ext, _ = validate_file(file.filename or "authority", data, s.max_upload_mb * 1024 * 1024)
     except FileRejected as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     digest = sha256_hex(data)
     dup = db.scalar(select(LegalAuthority).where(LegalAuthority.sha256 == digest))
+    if dup is not None and dup.status == "failed":
+        dup.status, dup.error = "queued", None
+        jobs.start(db, ctx, "ingest_authority", {"authority_id": dup.id})
+        return dup
     if dup is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Identical document already ingested as {dup.id}")
     version = 1
@@ -233,18 +241,12 @@ async def add_authority(
         source_id=source.id, authority_type=authority_type, title=title, citation=citation, court_or_issuer=court_or_issuer,
         jurisdiction=jurisdiction, decision_date=decision_date or None, effective_date=effective_date or None,
         publication_date=publication_date or None, source_url=source_url, retrieved_at=datetime.now(timezone.utc),
-        sha256=digest, storage_key=key, version=version, supersedes_id=supersedes_id, parser_version=PARSER_VERSION,
+        sha256=digest, storage_key=key, version=version, supersedes_id=supersedes_id,
+        status="queued", is_current=False,
     )
     db.add(a)
     db.flush()
-    try:
-        passages = build_authority_passages(a, data)
-    except Exception as exc:  # noqa: BLE001 - keep the original, surface the failure
-        db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Could not extract text: {exc}")
-    db.add_all(passages)
-    if previous is not None:
-        previous.is_current = False  # previous version stays available for temporal queries
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="corpus.authority.create", resource_type="legal_authority",
-                 resource_id=a.id, detail={"sha256": digest, "passages": len(passages), "supersedes": supersedes_id})
+                 resource_id=a.id, detail={"sha256": digest, "supersedes": supersedes_id})
+    jobs.start(db, ctx, "ingest_authority", {"authority_id": a.id})  # scanned and read by the worker
     return a

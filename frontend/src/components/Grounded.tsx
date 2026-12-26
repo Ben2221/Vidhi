@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { place } from "@/lib/api";
 import type { Citation, Source, Statement, Validation } from "@/lib/api";
 
 /** Link to the exact page of a matter document (or the authority), highlighting the quote. */
@@ -14,7 +15,7 @@ export function citationHref(matterId: string | null, c: Citation | Source): str
 }
 
 function label(c: Citation): string {
-  if (c.filename) return `${c.filename}, p.${c.page_number}`;
+  if (c.filename) return `${c.filename}, ${place(c.filename, c.page_number)}`;
   if (c.title) return `${c.citation || c.title}, ${c.locator ?? ""}`;
   return c.source_id;
 }
@@ -77,7 +78,7 @@ export function Sources({ sources, matterId }: { sources: Source[]; matterId: st
       <div className="stack" style={{ marginTop: 8 }}>
         {sources.map((s) => {
           const href = citationHref(matterId, s);
-          const name = s.kind === "document" ? `${s.filename}, page ${s.page_number}` : `${s.title} - ${s.citation ?? "citation unknown"} - ${s.locator}`;
+          const name = s.kind === "document" ? `${s.filename}, ${place(s.filename, s.page_number)}` : `${s.title} - ${s.citation ?? "citation unknown"} - ${s.locator}`;
           return (
             <div key={s.label} className="source">
               <div className="row small">

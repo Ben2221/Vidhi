@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import io
 import json
+import tempfile
 import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -19,6 +19,21 @@ from ..schemas import AccessIn, AccessOut, MatterIn, MatterOut, MatterPatch
 from ..storage import get_store
 
 router = APIRouter(prefix="/matters", tags=["matters"])
+
+
+def _out_all(db: Session, ctx: Ctx, matters: list[Matter]) -> list[MatterOut]:
+    """Permissions and counts for a whole list in two queries."""
+    counts = dict(db.execute(select(Document.matter_id, func.count()).where(Document.tenant_id == ctx.tenant_id)
+                             .group_by(Document.matter_id)).all())
+    mine = dict(db.execute(select(MatterAccess.matter_id, MatterAccess.permission).where(
+        MatterAccess.tenant_id == ctx.tenant_id, MatterAccess.user_id == ctx.user_id)).all())
+    out = []
+    for m in matters:
+        row = MatterOut.model_validate(m)
+        row.permission = "owner" if ctx.is_tenant_admin else mine.get(m.id)
+        row.document_count = counts.get(m.id, 0)
+        out.append(row)
+    return out
 
 
 def _out(db: Session, ctx: Ctx, m: Matter) -> MatterOut:
@@ -45,7 +60,7 @@ def list_matters(
         like = f"%{q}%"
         stmt = stmt.where(or_(Matter.title.ilike(like), Matter.case_number.ilike(like), Matter.court.ilike(like),
                               Matter.practice_area.ilike(like)))
-    return [_out(db, ctx, m) for m in db.scalars(stmt.order_by(Matter.updated_at.desc())).all()]
+    return _out_all(db, ctx, list(db.scalars(stmt.order_by(Matter.updated_at.desc())).all()))
 
 
 @router.post("", response_model=MatterOut, status_code=201)
@@ -157,7 +172,7 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
     m = load_matter(db, ctx, matter_id)
     if matter_permission(db, ctx, m) == "view" and not firm_policy(db, ctx.tenant_id)["viewers_can_export"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "View-only access does not include exporting the whole matter")
-    buf = io.BytesIO()
+    buf = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)  # noqa: SIM115 - large exports go to disk; closed below
     store = get_store()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("matter.json", json.dumps(MatterOut.model_validate(m).model_dump(mode="json"), indent=2))
@@ -191,5 +206,11 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="matter.export", resource_type="matter", resource_id=m.id,
                  detail={"documents_withheld": withheld_count})
     buf.seek(0)
-    return StreamingResponse(buf, media_type="application/zip",
+
+    def chunks():
+        with buf:
+            while part := buf.read(1024 * 1024):
+                yield part
+
+    return StreamingResponse(chunks(), media_type="application/zip",
                              headers={"Content-Disposition": content_disposition(f"{safe_filename(m.title, 'matter', 60)}.zip")})

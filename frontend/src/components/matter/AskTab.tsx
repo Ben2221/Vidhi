@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { Sources, Statements, ValidationBadge } from "@/components/Grounded";
-import { api, type Answer } from "@/lib/api";
+import JobStatus from "@/components/JobStatus";
+import { api, runJob, type Answer, type Job } from "@/lib/api";
 
-type Turn = { question: string; answer?: Answer; error?: string; feedback?: string };
+type Turn = { question: string; job?: Job; answer?: Answer; error?: string; feedback?: string };
 
 const STATUS_LABEL: Record<string, string> = {
   answered: "Answered from documents",
@@ -26,7 +27,9 @@ export default function AskTab({ matterId }: { matterId: string }) {
     setQuestion("");
     setTurns((t) => [{ question: q }, ...t]);
     try {
-      const answer = await api<Answer>(`/matters/${matterId}/ask`, { method: "POST", json: { question: q, include_older_versions: older } });
+      const answer = await runJob<Answer>(`/matters/${matterId}/ask`, { question: q, include_older_versions: older }, (job) =>
+        setTurns((t) => t.map((x, i) => (i === 0 ? { ...x, job } : x))),
+      );
       setTurns((t) => t.map((x, i) => (i === 0 ? { ...x, answer } : x)));
     } catch (err) {
       setTurns((t) => t.map((x, i) => (i === 0 ? { ...x, error: (err as Error).message } : x)));
@@ -70,7 +73,7 @@ export default function AskTab({ matterId }: { matterId: string }) {
             <strong>Q:</strong> {t.question}
           </div>
           {t.error && <div className="error">{t.error}</div>}
-          {!t.answer && !t.error && <div className="muted">Working…</div>}
+          {!t.answer && !t.error && <JobStatus job={t.job} />}
           {t.answer && (
             <>
               <div className="row">

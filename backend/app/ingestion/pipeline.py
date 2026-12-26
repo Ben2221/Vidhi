@@ -10,7 +10,6 @@ document and never touches the original bytes. Failures are recorded and retryab
 from __future__ import annotations
 
 import logging
-import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -20,8 +19,8 @@ from sqlalchemy import delete, or_, select, update
 
 from .. import audit, metrics
 from ..config import get_settings
-from ..db import session_factory
-from ..models import AuthorityPassage, Document, DocumentPage, LegalAuthority, utcnow
+from ..db import bind_tenant, system_session
+from ..models import Document, DocumentPage, utcnow
 from ..storage import get_store
 from .classify import classify
 from .extract import PARSER_VERSION, FileRejected
@@ -83,12 +82,13 @@ def _scan(db, doc: Document, data: bytes, now: datetime) -> bool:
 
 def process_document(document_id: str, now: datetime | None = None) -> None:
     now = now or utcnow()
-    db = session_factory()()
+    db = system_session()
     try:
         if not _claim(db, document_id, now):
             return  # already processed, being processed elsewhere, waiting for backoff, or failed permanently
         doc = db.get(Document, document_id)
-        assert doc is not None
+        assert doc is not None  # noqa: S101 - claimed above
+        bind_tenant(db, doc.tenant_id)
         try:
             data = get_store().get(doc.storage_key)
             ok = _scan(db, doc, data, now)
@@ -141,7 +141,7 @@ def process_document(document_id: str, now: datetime | None = None) -> None:
         except Exception as exc:  # noqa: BLE001
             db.rollback()
             doc = db.get(Document, document_id)
-            assert doc is not None
+            assert doc is not None  # noqa: S101 - claimed above
             doc.status = "failed"
             doc.error = f"{type(exc).__name__}: {exc}"[:2000]
             db.commit()
@@ -172,7 +172,7 @@ def _run_with_retries(document_id: str) -> None:
 
     for _ in range(get_settings().ingestion_max_attempts + 5):
         process_document(document_id)
-        db = session_factory()()
+        db = system_session()
         try:
             doc = db.get(Document, document_id)
             if doc is None or doc.status != "queued":
@@ -191,7 +191,7 @@ def recover_stale(now=None) -> int:
 
     s = get_settings()
     cutoff = (now or utcnow()) - timedelta(minutes=s.ingestion_stale_minutes)
-    db = session_factory()()
+    db = system_session()
     try:
         stale = db.scalars(
             select(Document).where(Document.status == "processing", Document.claimed_at < cutoff)
@@ -216,7 +216,7 @@ def drain_queue(limit: int = 50, now: datetime | None = None) -> int:
     """Process queued documents that are due. Used by the worker and by tests."""
     now = now or utcnow()
     recover_stale(now)
-    db = session_factory()()
+    db = system_session()
     try:
         ids = db.scalars(select(Document.id).where(Document.status == "queued", _due(now))
                          .order_by(Document.created_at).limit(limit)).all()
@@ -225,28 +225,3 @@ def drain_queue(limit: int = 50, now: datetime | None = None) -> int:
     for i in ids:
         process_document(i, now)
     return len(ids)
-
-
-# --- Public-law corpus -----------------------------------------------------------------
-
-_PARA_SPLIT = re.compile(r"\n\s*\n")
-_PARA_NUM = re.compile(r"^\s*(\d{1,4})[.)]\s+")
-
-
-def build_authority_passages(authority: LegalAuthority, data: bytes) -> list[AuthorityPassage]:
-    pages = extract(_ext(authority.storage_key), data)
-    out: list[AuthorityPassage] = []
-    for p in pages:
-        paras = [x.strip() for x in _PARA_SPLIT.split(p.text) if x.strip()] or ([p.text] if p.text else [])
-        # Merge very short fragments so passages are retrievable units.
-        merged: list[str] = []
-        for para in paras:
-            if merged and len(merged[-1]) < 300:
-                merged[-1] = merged[-1] + "\n" + para
-            else:
-                merged.append(para)
-        for idx, para in enumerate(merged, start=1):
-            m = _PARA_NUM.match(para)
-            locator = f"p.{p.page_number} ¶{m.group(1)}" if m else f"p.{p.page_number} §{idx}"
-            out.append(AuthorityPassage(authority_id=authority.id, page_number=p.page_number, locator=locator, text=para))
-    return out

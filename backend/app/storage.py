@@ -116,7 +116,7 @@ def get_store() -> ObjectStore:
         if s.storage_backend == "s3":
             if not s.s3_bucket:
                 raise RuntimeError("VIDHI_S3_BUCKET is required when VIDHI_STORAGE_BACKEND=s3")
-            _store = S3ObjectStore(s.s3_bucket, s.s3_prefix, s.s3_region, s.s3_endpoint_url, s.s3_kms_key_id)
+            _store = S3ObjectStore(s.s3_bucket, s.s3_prefix, s.s3_region or None, s.s3_endpoint_url or None, s.s3_kms_key_id or None)
         else:
             _store = LocalObjectStore(s.storage_dir)
     return _store

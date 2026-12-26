@@ -62,7 +62,11 @@ backend/   FastAPI modular monolith
     ai/workflows.py     matter Q&A, chronology, research note: fixed, auditable workflows
     ai/validation.py    deterministic citation verification
     routers/            HTTP API under /api
-    worker.py           standalone ingestion worker
+    jobs.py             background jobs: start, cancel, resume after a crash; access checked again at run time
+    usage.py            records every model call; limits per user (daily) and firm (monthly)
+    row_security.py     PostgreSQL row-level security and the restricted database role
+    reminders.py        daily e-mail of hearings and deadlines
+    worker.py           standalone worker: documents, authorities, AI jobs, reminders
 ```
 
 Design choices, following the roadmap:
@@ -130,18 +134,30 @@ python scripts/seed_demo.py
 
 This creates `demo@vidhi-demo.in` / `vidhi-demo-password` and a fictional commercial recovery matter. Its three-page plaint contains a deliberate dispute over a delivery date. All the names in it are invented.
 
-### Separate ingestion worker
+### Separate worker
 
-Set `VIDHI_INLINE_WORKER=false` on the API, then run `python -m app.worker`. You can run several workers: each document is claimed atomically, so it is processed only once.
+Set `VIDHI_INLINE_WORKER=false` on the API, then run `python -m app.worker`. It reads documents and authorities, runs AI jobs and sends reminders. You can run several workers: each item is claimed atomically, so it is processed only once.
 
-### Docker Compose (PostgreSQL, MinIO, API, worker, web)
+AI work started from the web application runs as a background job that shows progress, can be cancelled, and survives a page reload. API clients get the same with `?background=true`; without it the request waits for the result.
+
+### AI usage limits
+
+Every model call is recorded with its tokens. By default one user can use 2 million tokens a day and one firm 30 million a month (`VIDHI_AI_USER_DAILY_TOKENS`, `VIDHI_AI_FIRM_MONTHLY_TOKENS`; 0 removes the limit). Admins see usage under Administration.
+
+### Reminders
+
+Users can ask for a daily e-mail of hearings and deadlines on their Account page. It needs `VIDHI_MAIL_BACKEND=smtp`. Treat it as a convenience: it does not replace the court's cause list or the chambers' own diary.
+
+### Docker Compose (PostgreSQL, Redis, ClamAV, API, worker, web)
 
 ```bash
-cp .env.compose.example .env     # set POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD, VIDHI_JWT_SECRET
+cp .env.compose.example .env     # set POSTGRES_PASSWORD, VIDHI_APP_DB_PASSWORD, VIDHI_JWT_SECRET
 docker compose up --build
 ```
 
-A one-shot `migrate` service runs `alembic upgrade head` before the API and worker start. Documents go to a private MinIO bucket with server-side encryption. The Compose file has not been run on this machine (no Docker available), but its parts are tested: migrations and the full test suite against PostgreSQL, and the S3 store against a mocked S3.
+A one-shot `migrate` service runs `alembic upgrade head` and creates the restricted database role before the API and worker start. Files are kept on a Docker volume shared by the two; set the `VIDHI_S3_*` values to use S3 instead. Earlier versions used MinIO, whose images are no longer on Docker Hub. An existing stack with files in MinIO must copy them to the new location before upgrading.
+
+The Compose file has not been run on this machine (no Docker available). Its parts are tested: migrations, the restricted role and the full suite against PostgreSQL, and the S3 store against a mocked S3.
 
 ### Accounts and roles
 
@@ -180,6 +196,21 @@ Install the extra with `pip install -e ".[postgres]"`, then set `VIDHI_DATABASE_
 
 The schema is managed by Alembic (`backend/migrations`). By default the API applies pending migrations at startup. In production, set `VIDHI_AUTO_MIGRATE=false` and run `alembic upgrade head` as a release step. After changing `models.py`, generate a migration with `alembic revision --autogenerate -m "..."` and review it. A test fails if the models and migrations drift apart.
 
+### Row-level security
+
+On PostgreSQL every table that holds a firm's data has a policy that hides other firms' rows, as a second lock behind the filters in the code. PostgreSQL ignores policies for superusers, so the API and worker must connect as a restricted role. Create it once as the owner, after migrating:
+
+```bash
+VIDHI_APP_DB_PASSWORD=... python -m app.row_security create-role vidhi_app
+python -m app.row_security check      # with the application's own VIDHI_DATABASE_URL
+```
+
+The application logs a warning at startup if the policies do not apply to its role. SQLite has no such feature; use it for development only.
+
+### Word files
+
+A Word file has no fixed pages, so Vidhi divides it into parts and cites "part 3" rather than "page 3".
+
 ### S3 storage
 
 Set `VIDHI_STORAGE_BACKEND=s3` and `VIDHI_S3_BUCKET`, plus optionally `VIDHI_S3_PREFIX`, `VIDHI_S3_REGION`, `VIDHI_S3_ENDPOINT_URL` (for MinIO) and `VIDHI_S3_KMS_KEY_ID` (SSE-KMS; otherwise SSE-S3). Credentials come from the standard AWS chain. Install with `pip install -e ".[s3]"`.
@@ -187,9 +218,10 @@ Set `VIDHI_STORAGE_BACKEND=s3` and `VIDHI_S3_BUCKET`, plus optionally `VIDHI_S3_
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 75 tests, no network
-VIDHI_TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/vidhi_test pytest -q   # same suite on PostgreSQL (wipes that database)
+cd backend && pytest -q          # no network
+VIDHI_TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/vidhi_test pytest -q   # same suite on PostgreSQL (wipes that database; the URL must be a superuser)
 cd frontend && npm run typecheck && npm run build
+cd frontend && npm run test:e2e   # browser tests; starts its own servers and needs Chrome
 ```
 
 The tests cover the functional requirements and release gates:
@@ -234,6 +266,7 @@ Metric labels and log lines carry route templates (`/api/matters/{matter_id}`), 
 ## Before production
 
 - Run behind TLS. Use SSE-KMS keys for the bucket and enable bucket versioning and object lock if your retention policy requires it.
+- Install Python packages from `backend/requirements.lock` (exact versions with hashes). After changing `pyproject.toml`, regenerate it with the command at the top of the file.
 - Store `VIDHI_JWT_SECRET` in a secrets manager. Consider OIDC/SSO and refresh tokens with short-lived access tokens.
 - Run ClamAV (`VIDHI_MALWARE_SCANNER=clamav`, as the compose stack does) and keep its signatures updated. Scanning happens before any parser opens a file. Infected files are quarantined: nothing is extracted, the original cannot be downloaded, and a `document.quarantine` audit event is written. If clamd is down, documents wait in the queue (`vidhi_malware_scanner_errors_total` rises) instead of being opened unscanned. clamd's `StreamMaxLength` must be at least `VIDHI_MAX_UPLOAD_MB`, or large files wait forever with a "no verdict" error; the compose stack sets it (and `MaxFileSize`, `MaxScanSize`) from `VIDHI_MAX_UPLOAD_MB` at start, so set it yourself only when running clamd elsewhere. Quarantined documents are counted on the Administration overview.
 - Ingestion retries back off (30 s, 60 s, 120 s ... from `VIDHI_INGESTION_RETRY_BASE_SECONDS`) and stop after `VIDHI_INGESTION_MAX_ATTEMPTS`; failed documents are the dead-letter list in Administration, Ingestion jobs, with a manual retry. The queue is the documents table itself, claimed with a conditional update, so several workers can run safely. Move to a managed queue (SQS, Celery) only if throughput needs it.

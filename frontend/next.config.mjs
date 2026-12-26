@@ -2,6 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  output: "standalone",
+  // Browser tests build into their own folder, so they never disturb a running dev server.
+  ...(process.env.VIDHI_E2E ? { distDir: ".next-e2e" } : { output: "standalone" }),
 };
 export default nextConfig;

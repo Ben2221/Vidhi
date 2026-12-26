@@ -266,7 +266,7 @@ def test_first_appeals_warn_about_commercial_disputes(register):
     assert "not yet been reviewed by an advocate" in compute("review", date(2026, 1, 5)).basis()
 
 
-def test_law_as_it_stood_on_a_date(client, register, pdf):
+def test_law_as_it_stood_on_a_date(client, register, pdf, ingest):
     admin, src = _corpus(client, register)
     admin.patch(f"/api/corpus/sources/{src['id']}", json={"name": "India Code", "terms_review_date": "2026-12-01",
                                                           "terms_reviewed_by": "Counsel", "commercial_use": "allowed"})
@@ -278,6 +278,7 @@ def test_law_as_it_stood_on_a_date(client, register, pdf):
         data = pdf([f"2. Interest on delayed payment shall be payable at {rate} percent per annum."])
         r = admin.post("/api/corpus/authorities", data=form, files={"file": ("a.pdf", data, "application/pdf")})
         assert r.status_code == 201, r.text
+        ingest()
         return r.json()["id"]
 
     v1 = add("twelve", "2000-01-01")
@@ -294,3 +295,49 @@ def test_law_as_it_stood_on_a_date(client, register, pdf):
     note = admin.post("/api/research/notes", json={"question": "interest on delayed payment", "as_of": "2005-06-01"}).json()
     assert {s["authority_id"] for s in note["sources"]} == {v1}
     json.dumps(note)
+
+
+# --- Word files (T9) --------------------------------------------------------------------------------
+
+
+def _word_file() -> bytes:
+    import io
+
+    import docx
+
+    d = docx.Document()
+    d.add_paragraph("The supply agreement was signed on 4 January 2021 at Pune.")
+    t = d.add_table(rows=1, cols=3)
+    t.cell(0, 0).merge(t.cell(0, 1)).text = "Price"
+    t.cell(0, 2).text = "Rs. 5,00,000"
+    d.add_paragraph("The goods were delivered on 2 June 2021 to the buyer.")
+    out = io.BytesIO()
+    d.save(out)
+    return out.getvalue()
+
+
+def test_word_tables_stay_where_they_are_in_the_document():
+    from app.ingestion.extract import extract_docx
+
+    text = extract_docx(_word_file())[0].text
+    assert text.index("supply agreement") < text.index("Price | Rs. 5,00,000") < text.index("goods were delivered")
+    assert text.count("Price") == 1  # a merged cell is read once
+
+
+def test_word_files_are_cited_by_part_not_page(register, ingest):
+    api = register()
+    m = api.post("/api/matters", json={"title": "Word matter"}).json()
+    api.post(f"/api/matters/{m['id']}/documents", files={"file": ("agreement.docx", _word_file(), "application/octet-stream")})
+    ingest()
+    api.post(f"/api/matters/{m['id']}/chronology/generate")
+    events = api.get(f"/api/matters/{m['id']}/events").json()
+    assert events and {e["document_name"] for e in events} == {"agreement.docx"}
+    draft = api.post(f"/api/matters/{m['id']}/drafts/list-of-dates", json={"include_unreviewed": True}).json()
+    assert "agreement.docx, part 1" in draft["content"] and "p.1" not in draft["content"]
+
+
+def test_place_names():
+    from app.labels import place
+
+    assert (place("a.pdf", 3), place("a.PDF", 3, 4), place("a.pdf", 3, long=True)) == ("p.3", "pp.3-4", "page 3")
+    assert (place("a.docx", 3), place("a.docx", 3, 4), place("a.docx", 3, 3)) == ("part 3", "parts 3-4", "part 3")

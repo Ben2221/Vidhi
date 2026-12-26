@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import audit
 from .config import get_settings
-from .db import session_factory
+from .db import system_session
 from .models import Membership, Tenant, User
 
 
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     email = args.email.strip().lower()
 
-    db = session_factory()()
+    db = system_session()
     try:
         user = db.scalar(select(User).where(User.email == email))
         if user is None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
 import shutil
 import zipfile
@@ -10,7 +11,9 @@ from dataclasses import dataclass
 
 from ..scripts_text import meaningful_chars
 
-PARSER_VERSION = "vidhi-extract/0.2"
+log = logging.getLogger("vidhi.extract")
+
+PARSER_VERSION = "vidhi-extract/0.3"
 
 PDF = "application/pdf"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -146,8 +149,8 @@ def extract_pdf(data: bytes, max_pages: int = 3000, ocr_languages: str = "eng") 
                 ocr_text = normalize(ocr_text)
                 pages.append(ExtractedPage(i + 1, ocr_text, "ocr", conf, conf < 0.75 or not ocr_text))
                 continue
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001 - the page is kept and flagged below
+                log.warning("OCR failed on page %d: %s", i + 1, type(exc).__name__)
         # Keep the page (no silent page loss) but flag it.
         pages.append(ExtractedPage(i + 1, text, "none" if not text else "text", 0.0, True))
     return pages
@@ -155,12 +158,22 @@ def extract_pdf(data: bytes, max_pages: int = 3000, ocr_languages: str = "eng") 
 
 def extract_docx(data: bytes) -> list[ExtractedPage]:
     import docx
+    from docx.table import Table
 
     d = docx.Document(io.BytesIO(data))
-    blocks: list[str] = [p.text for p in d.paragraphs if p.text.strip()]
-    for table in d.tables:
-        for row in table.rows:
-            cells = [c.text.strip() for c in row.cells if c.text.strip()]
+    blocks: list[str] = []
+    for item in d.iter_inner_content():  # paragraphs and tables in the order they appear
+        if not isinstance(item, Table):
+            if item.text.strip():
+                blocks.append(item.text)
+            continue
+        for row in item.rows:
+            cells: list[str] = []
+            previous = None
+            for c in row.cells:
+                if c._tc is not previous and c.text.strip():  # a merged cell is returned once per column
+                    cells.append(c.text.strip())
+                previous = c._tc
             if cells:
                 blocks.append(" | ".join(cells))
     pages: list[ExtractedPage] = []

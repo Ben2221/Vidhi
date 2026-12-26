@@ -55,12 +55,12 @@ Do these first. They are independent, so each can be its own commit.
 
 | Work | Findings | Size |
 |---|---|---|
-| `ai_jobs` table and worker support: queued, running, awaiting review, completed, failed, cancelled. Endpoints return a job id | T1, T2 | L |
-| Usage recording for every model call, with firm and user limits | S5, T7 | M |
-| PostgreSQL row-level security, with tests that use a restricted database role | S3 | M |
-| Move authority ingestion to the worker, with malware scanning | S12, T4 | M |
-| Email reminders for hearings and deadlines | - | M |
-| Lock Python dependencies; add linting, dependency scanning and basic browser tests to CI | T5, T6 | S |
+| Done: `jobs` table and worker support: queued, running, awaiting review, completed, failed, cancelled. Endpoints return a job id | T1, T2 | L |
+| Done: usage recording for every model call, with firm and user limits | S5, T7 | M |
+| Done: PostgreSQL row-level security, with tests that use a restricted database role | S3 | M |
+| Done: move authority ingestion to the worker, with malware scanning | S12, T4 | M |
+| Done: email reminders for hearings and deadlines | - | M |
+| Done: lock Python dependencies; add linting, dependency scanning and basic browser tests to CI | T5, T6 | S |
 | First lawyer-reviewed evaluation set: about 50 questions from several realistic, permitted files | - | M |
 
 **Exit criteria:** every D and S finding rated high or medium is closed with a test, or accepted in writing; the suite passes on PostgreSQL; an advocate has reviewed all deadline rules; the Compose stack has been started and used end to end; the evaluation set runs with the live model.
@@ -166,4 +166,6 @@ A small pilot using synthetic or fully anonymised files can start after Phase 1.
 
 1B is done; tests are in `backend/tests/test_accounts.py`. Defaults chosen until the founder decides otherwise: view-only users cannot export (an owner can allow it), and no e-mail provider is configured (any SMTP service works). Tokens are still kept in `localStorage`; moving them to cookies is part of Phase 8.
 
-Next: 1C, foundations.
+1C is built; tests are in `test_jobs.py`, `test_row_security.py` and `frontend/e2e`. Default limits (2 million tokens per user per day, 30 million per firm per month) are placeholders for the founder to set.
+
+Still open from the exit criteria of Phase 1, because they need people or services this work did not have: an advocate's review of the deadline rules and evaluation questions, a run of the evaluation set with the live model, and a first start of the Compose stack.

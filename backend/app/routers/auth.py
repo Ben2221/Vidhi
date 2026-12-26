@@ -7,8 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .. import accounts, audit, metrics, ratelimit
-from ..config import get_settings
-from ..db import get_db, session_factory
+from ..db import get_db, system_session
 from ..deps import POLICY_DEFAULTS, Ctx, bearer, firm_policy, get_ctx, require_tenant_admin
 from ..mailer import Mail, deliver, get_mailer
 from ..models import Invitation, Membership, Tenant, User, UserSession, utcnow
@@ -188,7 +187,7 @@ def _confirm_password(db: Session, ctx: Ctx, user: User, password: str, action: 
 
 def _send_reset(email: str) -> None:
     """Runs after the reply, so the reply takes the same time whether or not the account exists."""
-    db = session_factory()()
+    db = system_session()
     try:
         user = db.scalar(select(User).where(User.email == email, User.is_active.is_(True)))
         if user is None:

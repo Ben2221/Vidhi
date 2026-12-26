@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import CalendarFeed from "@/components/CalendarFeed";
+import Reminders from "@/components/Reminders";
 import SecurityPanel from "@/components/SecurityPanel";
 import { useMe } from "@/components/Shell";
 import { api, setToken, type Me } from "@/lib/api";
@@ -68,7 +69,12 @@ export default function AccountPage() {
         </div>
       </form>
       {me && <SecurityPanel me={me} onChange={() => api<Me>("/auth/me").then(setFresh)} />}
-      {needs === null && <CalendarFeed />}
+      {needs === null && (
+        <>
+          <Reminders />
+          <CalendarFeed />
+        </>
+      )}
     </div>
   );
 }

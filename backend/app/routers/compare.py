@@ -69,7 +69,7 @@ def compare_documents(matter_id: str, body: CompareIn, ctx: Ctx = Depends(get_ct
                          "filename": d.filename, "page_number": p, "text": "", "score": 0} for i, p in enumerate(pages)]
         draft = Draft(tenant_id=ctx.tenant_id, matter_id=m.id, kind="comparison",
                       title=f"Comparison - {old.filename} v{old.version} / {new.filename} v{new.version}"[:300],
-                      content=report_markdown(_label(old), _label(new), cmp, ocr_note), sources=sources,
+                      content=report_markdown(_label(old), _label(new), cmp, ocr_note, (old.filename, new.filename)), sources=sources,
                       created_by=ctx.user_id)
         db.add(draft)
         db.flush()

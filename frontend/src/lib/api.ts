@@ -59,6 +59,42 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   return (await res.json()) as T;
 }
 
+export type Job<T = unknown> = {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  progress_done: number;
+  progress_total: number;
+  result: T | null;
+  error: string | null;
+};
+
+export class JobCancelled extends Error {}
+
+/** Follow a background job until it ends, and return its result. */
+export async function follow<T>(job: Job<T>, onUpdate?: (j: Job<T>) => void): Promise<T> {
+  for (let wait = 700; ; wait = Math.min(wait * 1.3, 4000)) {
+    onUpdate?.(job);
+    if (job.status === "succeeded" && job.result) return job.result;
+    if (job.status === "succeeded") throw new Error("This result has expired. Open the saved draft, or run it again.");
+    if (job.status === "cancelled") throw new JobCancelled("Stopped.");
+    if (job.status === "failed") throw new Error(job.error ?? "Something went wrong. Try again.");
+    await new Promise((r) => setTimeout(r, wait));
+    try {
+      job = await api<Job<T>>(`/jobs/${job.id}`);
+    } catch (e) {
+      // A dropped connection is not a failed job: keep asking.
+      if (e instanceof ApiError) throw e;
+    }
+  }
+}
+
+/** Start work in the background and wait for its result, reporting progress. */
+export async function runJob<T>(path: string, json: unknown, onUpdate?: (j: Job<T>) => void): Promise<T> {
+  const job = await api<Job<T>>(`${path}?background=true`, { method: "POST", json: json ?? {} });
+  return follow(job, onUpdate);
+}
+
 /** Download an authenticated binary (original document, export zip, calendar). */
 export async function download(path: string, filename: string, open = false) {
   const res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${getToken() ?? ""}` } });
@@ -129,6 +165,15 @@ export type Doc = {
   scan_detail: string | null;
   next_attempt_at: string | null;
 };
+
+/** Word files have no fixed pages; Vidhi splits them into parts of its own. */
+export const hasPages = (filename?: string | null) => !(filename ?? "").toLowerCase().endsWith(".docx");
+
+export function place(filename?: string | null, start?: number | null, end?: number | null): string {
+  const many = end != null && end !== start;
+  const number = many ? `${start}-${end}` : `${start ?? "?"}`;
+  return hasPages(filename) ? `${many ? "pages" : "page"} ${number}` : `${many ? "parts" : "part"} ${number}`;
+}
 
 export type Page = {
   page_number: number;
@@ -207,6 +252,7 @@ export type MatterEvent = {
   actors: string[];
   amounts: string[];
   document_id: string | null;
+  document_name: string | null;
   page_number: number | null;
   source_quote: string | null;
   origin: string;
@@ -225,6 +271,7 @@ export type Task = {
   origin: "manual" | "order_scan" | "calculator";
   review_status: "suggested" | "approved" | "rejected";
   document_id: string | null;
+  document_name: string | null;
   page_number: number | null;
   source_quote: string | null;
   basis: string | null;

@@ -7,13 +7,14 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 vidhi
 WORKDIR /app
-COPY pyproject.toml ./
+COPY pyproject.toml requirements.lock ./
+RUN pip install --require-hashes -r requirements.lock
 COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./
 COPY scripts ./scripts
 COPY evals ./evals
-RUN pip install ".[postgres,s3,ocr,redis]" && mkdir -p /app/data && chown vidhi /app/data
+RUN pip install --no-deps . && mkdir -p /app/data && chown vidhi /app/data
 USER vidhi
 EXPOSE 8000
 # The app writes its own access log with route templates; uvicorn's would log raw paths, which can hold

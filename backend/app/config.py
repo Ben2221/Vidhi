@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     llm_effort: str = "high"
     # Server-side refusal fallback (beta). Disable if your platform does not support it.
     llm_fallbacks: bool = True
+    # Limits on input plus output tokens. 0 means no limit. A firm's own limits can be set in its policy.
+    ai_user_daily_tokens: int = 2_000_000
+    ai_firm_monthly_tokens: int = 30_000_000
+
+    # Background jobs (python -m app.worker).
+    ai_workers: int = 2  # threads that run AI jobs in each worker process
+    jobs_per_firm: int = 3  # jobs one firm may have running at the same time
+    job_stale_minutes: int = 25  # longer than the slowest single model call, with its retries
 
     retrieval_top_k: int = 8
 
@@ -114,7 +122,7 @@ def get_settings() -> Settings:
     if not s.jwt_secret:
         if s.env == "prod":
             raise RuntimeError("VIDHI_JWT_SECRET must be set in production")
-        warnings.warn("VIDHI_JWT_SECRET not set; using an ephemeral dev secret (tokens reset on restart)")
+        warnings.warn("VIDHI_JWT_SECRET not set; using an ephemeral dev secret (tokens reset on restart)", stacklevel=2)
         s.jwt_secret = secrets.token_urlsafe(48)
     if s.storage_backend == "local":
         s.storage_dir.mkdir(parents=True, exist_ok=True)

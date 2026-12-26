@@ -11,7 +11,7 @@ from sqlalchemy import func, select, text
 
 from . import audit
 from .config import get_settings
-from .db import alembic_config, get_engine, session_factory
+from .db import alembic_config, get_engine, system_session
 
 access_log = logging.getLogger("vidhi.access")
 
@@ -67,6 +67,14 @@ def readiness() -> tuple[bool, dict[str, str]]:
             results[name] = f"failed: {msg}"
             logging.getLogger("vidhi.ready").error("readiness check %s failed: %s", name, type(e).__name__)
     return all(v in ("ok", "not configured") for v in results.values()), results
+
+
+def warn_if_row_security_is_off() -> None:
+    """Policies do not bind superusers. Isolation then rests on the queries alone, so say so."""
+    from .row_security import enforced
+
+    if enforced() is False:
+        logging.getLogger("vidhi").warning("The database role bypasses row-level security. See app/row_security.py.")
 
 
 # --- logging -----------------------------------------------------------------------------
@@ -131,17 +139,20 @@ def log_access(method: str, route: str, status: int, started: float) -> float:
 
 def db_gauges() -> list[str]:
     from .metrics import gauge_lines
-    from .models import Document
+    from .models import Document, Job
 
-    db = session_factory()()
+    db = system_session()
     try:
         by_status = dict(db.execute(select(Document.status, func.count()).group_by(Document.status)).all())
+        jobs = dict(db.execute(select(Job.status, func.count()).group_by(Job.status)).all())
         stale_before = datetime.now(timezone.utc) - timedelta(minutes=get_settings().ingestion_stale_minutes)
         stale = db.scalar(select(func.count()).where(Document.status == "processing", Document.claimed_at < stale_before)) or 0
     finally:
         db.close()
     statuses = {"queued", "processing", "ready", "failed"} | set(by_status)
-    return (gauge_lines("vidhi_documents", "Documents by ingestion status (all tenants).",
+    return (gauge_lines("vidhi_jobs", "Background jobs by status (all tenants).",
+                        {(("status", s),): float(jobs.get(s, 0)) for s in {"queued", "running", "failed"} | set(jobs)})
+            + gauge_lines("vidhi_documents", "Documents by ingestion status (all tenants).",
                         {(("status", s),): float(by_status.get(s, 0)) for s in statuses})
             + gauge_lines("vidhi_documents_stale_processing", "Documents claimed by a worker that has not finished in time.",
                           {(): float(stale)}))

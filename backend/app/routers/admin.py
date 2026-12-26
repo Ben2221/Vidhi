@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import usage
 from ..db import get_db
 from ..deps import Ctx, require_tenant_admin
-from ..models import AIExecution, AuditEvent, Document, Matter
+from ..models import AIExecution, AuditEvent, Document, Matter, Membership, User
 from ..schemas import AuditOut, DocumentOut
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -30,6 +31,17 @@ def ingestion_jobs(ctx: Ctx = Depends(require_tenant_admin), db: Session = Depen
                       .order_by(Document.created_at.desc()).limit(500)).all()
 
 
+@router.get("/usage")
+def ai_usage(ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db)):
+    """Tokens used in the last 30 days by person and workflow, with the firm's limits."""
+    per_user, per_firm = usage.limits(db, ctx.tenant_id)
+    names = dict(db.execute(select(User.id, User.name).join(Membership, Membership.user_id == User.id)
+                            .where(Membership.tenant_id == ctx.tenant_id)).all())
+    return {"user_daily_limit": per_user, "firm_monthly_limit": per_firm,
+            "firm_used_this_month": usage.used(db, ctx.tenant_id, ctx.user_id)[1],
+            "rows": [{**r, "name": names.get(r["user_id"], "former member")} for r in usage.summary(db, ctx.tenant_id)]}
+
+
 @router.get("/stats")
 def stats(ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db)):
     def count(model, *where):
@@ -45,7 +57,7 @@ def stats(ctx: Ctx = Depends(require_tenant_admin), db: Session = Depends(get_db
         "documents_failed": count(Document, Document.status == "failed"),
         "documents_quarantined": count(Document, Document.status == "quarantined"),
         "pages_low_confidence": db.scalar(select(func.coalesce(func.sum(Document.low_confidence_pages), 0)).where(Document.tenant_id == ctx.tenant_id)),
-        "ai_runs": {w: {"count": c, "total_latency_ms": int(l or 0)} for w, c, l in ai_rows},
+        "ai_runs": {w: {"count": c, "total_latency_ms": int(ms or 0)} for w, c, ms in ai_rows},
         "ai_feedback": dict(db.execute(select(AIExecution.review_status, func.count()).where(AIExecution.tenant_id == ctx.tenant_id)
                                        .group_by(AIExecution.review_status)).all()),
     }

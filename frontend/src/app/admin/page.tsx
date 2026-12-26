@@ -8,6 +8,7 @@ import { api, type Doc } from "@/lib/api";
 
 type Member = { user_id: string; email: string; name: string; role: string; status: string };
 type AuditRow = { id: string; actor_id: string | null; action: string; resource_type: string; resource_id: string | null; outcome: string; detail: object; created_at: string };
+type Pending = { id: string; title: string; status: string; error: string | null };
 type LegalSource = { id: string; name: string; canonical_url: string | null; access_method: string; terms_review_date: string | null; terms_reviewed_by: string | null; commercial_use: string; redistribution: string; attribution: string | null; notes: string | null };
 type Stats = { matters: number; documents: number; documents_failed: number; documents_quarantined: number; pages_low_confidence: number; ai_runs: Record<string, { count: number; total_latency_ms: number }>; ai_feedback: Record<string, number> };
 
@@ -63,6 +64,36 @@ function Overview() {
           Lawyer feedback: {Object.entries(s.ai_feedback).map(([k, v]) => `${k} ${v}`).join(" · ") || "none yet"}
         </div>
       </div>
+      <UsagePanel />
+    </div>
+  );
+}
+
+type Usage = { user_daily_limit: number; firm_monthly_limit: number; firm_used_this_month: number; rows: { user_id: string; name: string; workflow: string; calls: number; input_tokens: number; output_tokens: number }[] };
+
+function UsagePanel() {
+  const [u, setU] = useState<Usage | null>(null);
+  useEffect(() => {
+    api<Usage>("/admin/usage").then(setU);
+  }, []);
+  if (!u) return null;
+  const n = (x: number) => x.toLocaleString("en-IN");
+  return (
+    <div className="panel">
+      <h3 style={{ marginTop: 0 }}>AI use in the last 30 days</h3>
+      <div className="small muted">
+        This month the firm has used {n(u.firm_used_this_month)} tokens{u.firm_monthly_limit ? ` of ${n(u.firm_monthly_limit)}` : ""}.
+        {u.user_daily_limit ? ` Each person may use ${n(u.user_daily_limit)} a day.` : ""}
+      </div>
+      <table>
+        <thead><tr><th>Person</th><th>Workflow</th><th>Model calls</th><th>Tokens in</th><th>Tokens out</th></tr></thead>
+        <tbody>
+          {u.rows.map((r) => (
+            <tr key={r.user_id + r.workflow}><td>{r.name}</td><td>{r.workflow.replaceAll("_", " ")}</td><td>{n(r.calls)}</td><td>{n(r.input_tokens)}</td><td>{n(r.output_tokens)}</td></tr>
+          ))}
+          {u.rows.length === 0 && <tr><td colSpan={5} className="muted">No model calls.</td></tr>}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -249,7 +280,11 @@ function Corpus({ canEdit }: { canEdit: boolean }) {
   const [auth, setAuth] = useState({ source_id: "", authority_type: "judgment", title: "", citation: "", court_or_issuer: "", jurisdiction: "", decision_date: "", effective_date: "", publication_date: "", source_url: "", supersedes_id: "" });
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const load = useCallback(() => api<LegalSource[]>("/corpus/sources").then(setSources), []);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const load = useCallback(() => {
+    api<LegalSource[]>("/corpus/sources").then(setSources);
+    api<Pending[]>("/corpus/authorities").then((all) => setPending(all.filter((x) => x.status !== "ready")));
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -278,7 +313,8 @@ function Corpus({ canEdit }: { canEdit: boolean }) {
     Object.entries(auth).forEach(([k, v]) => v && fd.append(k, v));
     try {
       const a = await api<{ id: string; version: number }>("/corpus/authorities", { method: "POST", body: fd });
-      setMsg(`Ingested authority ${a.id} (v${a.version}).`);
+      setMsg(`Received authority ${a.id} (v${a.version}). It can be searched once it has been scanned and read.`);
+      load();
       setFile(null);
     } catch (err) {
       setMsg((err as Error).message);
@@ -295,6 +331,14 @@ function Corpus({ canEdit }: { canEdit: boolean }) {
         ingestion is blocked until terms are reviewed. Obtain advice from qualified counsel on source rights.
       </div>
       {msg && <div className="notice">{msg}</div>}
+      {pending.length > 0 && (
+        <div className="panel">
+          <div className="row"><h3 className="grow" style={{ margin: 0 }}>Not searchable yet</h3><button className="ghost" onClick={load}>Refresh</button></div>
+          {pending.map((p) => (
+            <div key={p.id} className="small"><span className={`badge ${p.status === "queued" ? "warn" : "bad"}`}>{p.status}</span> {p.title}{p.error && `: ${p.error}`}</div>
+          ))}
+        </div>
+      )}
       <div className="panel" style={{ padding: 0 }}>
         <table>
           <thead><tr><th>Source</th><th>Access</th><th>Terms reviewed</th><th>Commercial use</th><th>Redistribution</th><th /></tr></thead>

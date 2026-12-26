@@ -27,11 +27,11 @@ def _load_doc(db: Session, ctx: Ctx, matter_id: str, document_id: str, write: bo
 
 
 @router.post("", response_model=DocumentOut, status_code=201)
-async def upload(matter_id: str, response: Response, file: UploadFile = File(...),
+def upload(matter_id: str, response: Response, file: UploadFile = File(...),
                  ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     m = load_matter(db, ctx, matter_id, write=True)
     s = get_settings()
-    data = await file.read(s.max_upload_mb * 1024 * 1024 + 1)
+    data = file.file.read(s.max_upload_mb * 1024 * 1024 + 1)
     filename = (file.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1][:400]
     try:
         ext, content_type = validate_file(filename, data, s.max_upload_mb * 1024 * 1024)

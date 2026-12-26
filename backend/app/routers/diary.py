@@ -12,12 +12,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
-from ..db import get_db
+from ..clock import today as today_in_india
+from ..db import bind_tenant, get_db
 from ..config import get_settings
 from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_tenant_admin
 from ..diary import DISCLAIMER, RULES, compute, scan_hearings, to_ics
+from ..mailer import get_mailer
 from ..models import CourtHoliday, Document, DocumentPage, Matter, Membership, MatterEvent, Task
-from ..schemas import CalendarFeedIn, DeadlineIn, HearingOutcomeIn, HolidayImportIn, HolidayIn, HolidayOut, TaskOut
+from ..schemas import CalendarFeedIn, DeadlineIn, HearingOutcomeIn, HolidayImportIn, HolidayIn, HolidayOut, RemindersIn, TaskOut
 
 router = APIRouter(tags=["diary"])
 
@@ -28,7 +30,7 @@ def _today(on: str | None) -> date:
             return date.fromisoformat(on)
         except ValueError:
             raise HTTPException(422, "on must be YYYY-MM-DD")
-    return date.today()
+    return today_in_india()
 
 
 def _task(db: Session, matter: Matter, task_id: str) -> Task:
@@ -305,7 +307,7 @@ def board(days: int = Query(default=14, ge=1, le=120), on: str | None = None, ct
 
 
 def _calendar_items(db: Session, ctx: Ctx, days: int, detail: str) -> list[dict]:
-    until = (date.today() + timedelta(days=days)).isoformat()
+    until = (today_in_india() + timedelta(days=days)).isoformat()
     items = []
     for t, m in _open_items(db, ctx, until=until):
         if t.review_status != "approved":
@@ -373,6 +375,22 @@ def revoke_feed(ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="calendar.feed.revoke", resource_type="calendar")
 
 
+@router.get("/reminders")
+def get_reminders(ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    return {"detail": _membership(db, ctx).reminders, "available": get_mailer() is not None and ctx.user.email_verified_at is not None}
+
+
+@router.put("/reminders")
+def set_reminders(body: RemindersIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    """The daily e-mail of hearings and deadlines. Needs a confirmed address."""
+    if body.detail != "off" and (get_mailer() is None or ctx.user.email_verified_at is None):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Reminders need outgoing e-mail on this server and a confirmed address")
+    _membership(db, ctx).reminders = body.detail
+    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="reminders.set", resource_type="user",
+                 resource_id=ctx.user_id, detail={"detail": body.detail})
+    return {"detail": body.detail, "available": True}
+
+
 @router.get("/calendar/feed/{token}.ics")
 def calendar_subscription(token: str, db: Session = Depends(get_db)):
     """Fetched by calendar apps, which cannot send a login token: the secret in the URL is the credential."""
@@ -382,6 +400,7 @@ def calendar_subscription(token: str, db: Session = Depends(get_db)):
     ms = db.scalar(select(Membership).where(Membership.calendar_token_hash == _hash(token)))
     if ms is None or ms.status != "active" or not ms.user.is_active:
         raise not_found
+    bind_tenant(db, ms.tenant_id)
     ctx = Ctx(user=ms.user, tenant_id=ms.tenant_id, role=ms.role)
     items = _calendar_items(db, ctx, 365, ms.calendar_detail)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="calendar.feed.fetch", resource_type="calendar",

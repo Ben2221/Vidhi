@@ -10,8 +10,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_column, relationship
 
 
 def new_id() -> str:
@@ -114,6 +114,9 @@ class Membership(TimestampMixin, Base):
     calendar_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     calendar_detail: Mapped[str] = mapped_column(String(10), default="minimal")  # minimal | full
     calendar_token_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Daily e-mail of hearings and deadlines.
+    reminders: Mapped[str] = mapped_column(String(10), default="off")  # off | minimal | full
+    reminder_sent_on: Mapped[str | None] = mapped_column(String(10))  # date in India
     user: Mapped[User] = relationship()
 
 
@@ -216,6 +219,8 @@ class MatterEvent(TimestampMixin, Base):
     review_status: Mapped[str] = mapped_column(String(12), default="suggested")  # suggested|approved|rejected
     conflict_note: Mapped[str | None] = mapped_column(Text)
     reviewed_by: Mapped[str | None] = mapped_column(String(32))
+    document_name: Mapped[str | None] = column_property(
+        select(Document.filename).where(Document.id == document_id).correlate_except(Document).scalar_subquery())
 
 
 class Task(TimestampMixin, Base):
@@ -240,6 +245,8 @@ class Task(TimestampMixin, Base):
     basis: Mapped[str | None] = mapped_column(Text)  # how a computed deadline was worked out
     outcome: Mapped[str | None] = mapped_column(Text)  # what happened at a hearing
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    document_name: Mapped[str | None] = column_property(
+        select(Document.filename).where(Document.id == document_id).correlate_except(Document).scalar_subquery())
 
 
 class CourtHoliday(TimestampMixin, Base):
@@ -276,6 +283,45 @@ class AIExecution(TimestampMixin, Base):
     feedback: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     usage: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class AIUsage(TimestampMixin, Base):
+    """One model call. Kept when the matter is deleted, because limits and costs depend on it."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (Index("ix_ai_usage_tenant_created", "tenant_id", "created_at"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(String(32), index=True)
+    matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="SET NULL"))
+    workflow: Mapped[str] = mapped_column(String(40))
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(80))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Job(TimestampMixin, Base):
+    __tablename__ = "jobs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(32), index=True)  # who started it; it runs with their access
+    kind: Mapped[str] = mapped_column(String(40))
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="queued", index=True)  # queued|running|succeeded|failed|cancelled
+    progress_done: Mapped[int] = mapped_column(Integer, default=0)
+    progress_total: Mapped[int] = mapped_column(Integer, default=0)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Draft(TimestampMixin, Base):
@@ -339,6 +385,11 @@ class LegalAuthority(TimestampMixin, Base):
     supersedes_id: Mapped[str | None] = mapped_column(String(32))
     is_current: Mapped[bool] = mapped_column(Boolean, default=True)
     parser_version: Mapped[str | None] = mapped_column(String(60))
+    # Uploaded files are scanned and parsed by the worker; only "ready" authorities can be found or cited.
+    status: Mapped[str] = mapped_column(String(12), default="queued")  # queued | ready | failed | quarantined
+    error: Mapped[str | None] = mapped_column(Text)
+    scan_status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | clean | infected | skipped
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuthorityPassage(Base):

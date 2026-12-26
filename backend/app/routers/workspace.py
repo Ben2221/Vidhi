@@ -4,32 +4,39 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import audit
-from ..ai.drafting import case_review, list_of_dates
-from ..ai.workflows import answer_question, generate_chronology, refresh_conflicts
+from .. import audit, job_handlers, jobs
+from ..ai.drafting import list_of_dates
+from ..ai.workflows import refresh_conflicts
 from ..db import get_db
 from ..deps import Ctx, get_ctx, load_matter, require_approver
 from ..models import AIExecution, Document, MatterEvent, Task
-from ..schemas import (AskIn, CaseReviewIn, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, ListOfDatesIn, TaskIn,
-                       TaskOut, TaskPatch)
+from ..schemas import (AskIn, CaseReviewIn, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, JobOut, ListOfDatesIn,
+                       TaskIn, TaskOut, TaskPatch)
 
 router = APIRouter(tags=["workspace"])
+
+
+def _run(db: Session, ctx: Ctx, kind: str, handler, matter_id: str, params: dict, response: Response, background: bool, *,
+         write: bool = False, once: bool = False):
+    """With background=true: reply 202 with a job to follow at /jobs/{id}. Otherwise wait for the result."""
+    if not background:
+        return handler(db, ctx, matter_id, params)
+    m = load_matter(db, ctx, matter_id, write=write)
+    response.status_code = status.HTTP_202_ACCEPTED
+    return JobOut.model_validate(jobs.start(db, ctx, kind, params, m.id, once=once))
 
 
 # --- assistant -------------------------------------------------------------------------
 
 
 @router.post("/matters/{matter_id}/ask")
-def ask(matter_id: str, body: AskIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    m = load_matter(db, ctx, matter_id)  # authorization before retrieval
-    result = answer_question(db, ctx, m, body.question, body.document_ids, body.include_older_versions)
-    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.matter_qa", resource_type="ai_execution",
-                 resource_id=result["execution_id"], detail={"matter_id": m.id, "validation": result["validation"]})
-    return result
+def ask(matter_id: str, body: AskIn, response: Response, background: bool = False, ctx: Ctx = Depends(get_ctx),
+        db: Session = Depends(get_db)):
+    return _run(db, ctx, "ask", job_handlers.ask, matter_id, body.model_dump(), response, background)
 
 
 @router.get("/matters/{matter_id}/ai-executions")
@@ -72,12 +79,9 @@ def list_events(matter_id: str, include_rejected: bool = False, ctx: Ctx = Depen
 
 
 @router.post("/matters/{matter_id}/chronology/generate")
-def chronology(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    m = load_matter(db, ctx, matter_id, write=True)
-    result = generate_chronology(db, ctx, m)
-    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.chronology", resource_type="matter",
-                 resource_id=m.id, detail={k: v for k, v in result.items() if k != "notice"})
-    return result
+def chronology(matter_id: str, response: Response, background: bool = False, ctx: Ctx = Depends(get_ctx),
+               db: Session = Depends(get_db)):
+    return _run(db, ctx, "chronology", job_handlers.chronology, matter_id, {}, response, background, write=True, once=True)
 
 
 @router.post("/matters/{matter_id}/events", response_model=EventOut, status_code=201)
@@ -141,13 +145,9 @@ def make_list_of_dates(matter_id: str, body: ListOfDatesIn, ctx: Ctx = Depends(g
 
 
 @router.post("/matters/{matter_id}/case-review")
-def run_case_review(matter_id: str, body: CaseReviewIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    m = load_matter(db, ctx, matter_id, write=True)
-    result = case_review(db, ctx, m, body.focus)
-    audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.case_review", resource_type="draft",
-                 resource_id=result["draft_id"], detail={"matter_id": m.id, "validation": result["validation"],
-                                                         "omitted_documents": len(result["omitted_documents"])})
-    return result
+def run_case_review(matter_id: str, body: CaseReviewIn, response: Response, background: bool = False,
+                    ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    return _run(db, ctx, "case_review", job_handlers.review, matter_id, body.model_dump(), response, background, write=True)
 
 
 # --- tasks & hearings ------------------------------------------------------------------

@@ -3,13 +3,9 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, ApiError, type CompareChange, type CompareResult, type Doc } from "@/lib/api";
+import { api, ApiError, place, type CompareChange, type CompareResult, type Doc } from "@/lib/api";
 
 const KIND_BADGE: Record<string, string> = { changed: "warn", added: "ok", removed: "bad", moved: "" };
-
-function where(u: { page: number; end_page: number }) {
-  return u.page === u.end_page ? `p. ${u.page}` : `pp. ${u.page}-${u.end_page}`;
-}
 
 function Side({ change, side }: { change: CompareChange; side: "old" | "new" }) {
   const unit = change[side];
@@ -131,11 +127,11 @@ export default function ComparePage() {
               </div>
               <div className="diff-grid">
                 <div>
-                  {c.old && <Link className="small" href={viewer(result.old.id, c.old.page, c.old.text)}>{where(c.old)}</Link>}
+                  {c.old && <Link className="small" href={viewer(result.old.id, c.old.page, c.old.text)}>{place(result.old.filename, c.old.page, c.old.end_page)}</Link>}
                   <Side change={c} side="old" />
                 </div>
                 <div>
-                  {c.new && <Link className="small" href={viewer(result.new.id, c.new.page, c.new.text)}>{where(c.new)}</Link>}
+                  {c.new && <Link className="small" href={viewer(result.new.id, c.new.page, c.new.text)}>{place(result.new.filename, c.new.page, c.new.end_page)}</Link>}
                   <Side change={c} side="new" />
                 </div>
               </div>

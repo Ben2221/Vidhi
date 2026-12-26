@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from .accounts import live_session
 from .config import get_settings
-from .db import get_db
+from .db import bind_tenant, get_db
 from .models import Matter, MatterAccess, Membership, Tenant, User
 from .security import decode_token
 
@@ -85,6 +85,7 @@ def get_ctx(
     )
     if membership is None or live_session(db, claims.get("sid"), user.id) is None:
         raise unauthorized
+    bind_tenant(db, membership.tenant_id)
     ctx = Ctx(user=user, tenant_id=membership.tenant_id, role=membership.role, session_id=claims["sid"])
     if not request.url.path.startswith("/api/auth/"):  # account pages stay open so the user can comply
         s = get_settings()

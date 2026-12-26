@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Sources, Statements, ValidationBadge } from "@/components/Grounded";
-import { api, type Source, type Statement, type Validation } from "@/lib/api";
+import JobStatus from "@/components/JobStatus";
+import { api, runJob, type Job, type Source, type Statement, type Validation } from "@/lib/api";
 
 type Note = {
   draft_id: string;
@@ -27,6 +28,7 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState<"" | "search" | "note">("");
+  const [job, setJob] = useState<Job | undefined>();
   const [error, setError] = useState<string | null>(null);
 
   const params = () => {
@@ -55,7 +57,7 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
     setError(null);
     try {
       const body = { question: q, matter_id: matterId, ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) };
-      setNote(await api<Note>("/research/notes", { method: "POST", json: body }));
+      setNote(await runJob<Note>("/research/notes", body, setJob));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -94,6 +96,7 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
           </button>
         </div>
       </form>
+      {busy === "note" && <JobStatus job={job} />}
       {error && <div className="error">{error}</div>}
 
       {note && (

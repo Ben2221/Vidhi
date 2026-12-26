@@ -51,9 +51,9 @@ def _share(owner, mid, email, permission):
 
 
 def _db():
-    from app.db import session_factory
+    from app.db import system_session
 
-    return session_factory()()
+    return system_session()
 
 
 # --- S8: who may approve ----------------------------------------------------------------------

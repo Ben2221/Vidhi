@@ -20,7 +20,7 @@ def run_migrations_online() -> None:
     if connection is not None:  # called programmatically from app.db.init_db
         _run(connection)
         return
-    with get_engine().connect() as conn:
+    with get_engine().begin() as conn:
         _run(conn)
 
 
@@ -33,6 +33,9 @@ def _run(connection) -> None:
         connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
         if connection.exec_driver_sql("PRAGMA foreign_keys").scalar():
             raise RuntimeError("Could not switch off foreign keys; run migrations on a fresh connection")
+    if connection.dialect.name == "postgresql":
+        # Row-level security also binds the owner of the tables; migrations work on every firm's rows.
+        connection.exec_driver_sql("SELECT set_config('app.system', 'on', false)")
     # render_as_batch: lets ALTER TABLE work on SQLite (dev/test) as well as PostgreSQL.
     context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True, compare_type=True)
     with context.begin_transaction():

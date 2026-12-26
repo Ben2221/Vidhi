@@ -85,7 +85,7 @@ class PasswordChangeIn(BaseModel):
 
 class TokenOut(BaseModel):
     access_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105
 
 
 class MeOut(BaseModel):
@@ -227,6 +227,23 @@ class AskIn(BaseModel):
     include_older_versions: bool = False
 
 
+class JobOut(ORM):
+    id: str
+    kind: str
+    matter_id: str | None
+    status: str
+    progress_done: int
+    progress_total: int
+    result: dict[str, Any] | None
+    error: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class RemindersIn(BaseModel):
+    detail: Literal["off", "minimal", "full"]
+
+
 class FeedbackIn(BaseModel):
     review_status: Literal["accepted", "rejected", "unreviewed"]
     feedback: str | None = Field(default=None, max_length=4000)
@@ -278,6 +295,7 @@ class EventOut(ORM):
     actors: list[Any]
     amounts: list[Any]
     document_id: str | None
+    document_name: str | None = None
     page_number: int | None
     source_quote: str | None
     origin: str
@@ -337,6 +355,7 @@ class TaskOut(ORM):
     origin: str
     review_status: str
     document_id: str | None
+    document_name: str | None = None
     page_number: int | None
     source_quote: str | None
     basis: str | None
@@ -472,6 +491,8 @@ class AuthorityOut(ORM):
     version: int
     supersedes_id: str | None
     is_current: bool
+    status: str
+    error: str | None
     created_at: datetime
 
 

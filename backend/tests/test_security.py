@@ -51,3 +51,9 @@ def test_suspended_member_loses_access_immediately(client, register):
     assert owner.patch(f"/api/team/members/{uid}", json={"status": "suspended"}).status_code == 200
     assert adv.get("/api/matters").status_code == 401
     assert adv.get("/api/auth/me").status_code == 401
+
+
+def test_password_hashing_cost():
+    from tests.conftest import REAL_ITERATIONS
+
+    assert REAL_ITERATIONS >= 210_000  # OWASP minimum for PBKDF2-SHA512; the suite uses less to save time

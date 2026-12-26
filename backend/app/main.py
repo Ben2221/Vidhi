@@ -15,7 +15,7 @@ from . import audit, metrics, ops
 from .config import get_settings
 from .db import init_db
 from .models import AIExecution
-from .routers import admin, auth, compare, diary, documents, matters, research, workspace
+from .routers import admin, auth, compare, diary, documents, jobs, matters, research, workspace
 
 ops.configure_logging()
 
@@ -35,6 +35,7 @@ async def lifespan(_: FastAPI):
     from .ingestion.scan import warn_if_unscanned
 
     warn_if_unscanned(logging.getLogger("vidhi"))
+    ops.warn_if_row_security_is_off()
     if get_settings().inline_worker:
         from .ingestion.pipeline import drain_queue
 
@@ -100,7 +101,7 @@ def create_app() -> FastAPI:
             return PlainTextResponse("Not found", status_code=404)
         return PlainTextResponse(metrics.render(ops.db_gauges()), media_type="text/plain; version=0.0.4")
 
-    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, compare.router, research.router, admin.router):
+    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, compare.router, jobs.router, research.router, admin.router):
         app.include_router(r, prefix="/api")
     return app
 

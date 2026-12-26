@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Statements, ValidationBadge } from "@/components/Grounded";
-import { api, type Draft, type Statement, type Validation } from "@/lib/api";
+import JobStatus from "@/components/JobStatus";
+import { api, runJob, type Draft, type Job, type Statement, type Validation } from "@/lib/api";
 
 type Review = {
   draft_id: string;
@@ -39,6 +40,7 @@ export default function DraftingTab({ matterId, canEdit }: { matterId: string; c
   const [focus, setFocus] = useState("");
   const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState<"" | "dates" | "review">("");
+  const [job, setJob] = useState<Job | undefined>();
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => api<Draft[]>(`/drafts?matter_id=${matterId}`).then(setDrafts), [matterId]);
@@ -62,7 +64,7 @@ export default function DraftingTab({ matterId, canEdit }: { matterId: string; c
     setBusy("review");
     setError(null);
     try {
-      setReview(await api<Review>(`/matters/${matterId}/case-review`, { method: "POST", json: { focus: focus.trim() || null } }));
+      setReview(await runJob<Review>(`/matters/${matterId}/case-review`, { focus: focus.trim() || null }, setJob));
       load();
     } catch (e) {
       setError((e as Error).message);
@@ -99,6 +101,7 @@ export default function DraftingTab({ matterId, canEdit }: { matterId: string; c
             <div>
               <button onClick={runReview} disabled={!!busy}>{busy === "review" ? "Reviewing the case file…" : "Run case review"}</button>
             </div>
+            {busy === "review" && <JobStatus job={job} />}
           </div>
         </div>
       )}

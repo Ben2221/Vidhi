@@ -1,21 +1,31 @@
-# Local production-like stack: PostgreSQL, MinIO (S3), Redis, ClamAV, migrations, API, ingestion worker, web.
+# Local production-like stack: PostgreSQL, Redis, ClamAV, migrations, API, background worker, web.
+# Files are kept on a volume shared by the API and the worker. To use S3 instead, set the VIDHI_S3_* values.
 #   cp .env.compose.example .env   # then set the secrets
 #   docker compose up --build
-# Web: http://localhost:3000   API: http://localhost:8000/docs   MinIO console: http://localhost:9001
+# Web: http://localhost:3000   API: http://localhost:8000/docs
 
 x-backend-env: &backend-env
   VIDHI_ENV: prod
-  VIDHI_DATABASE_URL: postgresql+psycopg://vidhi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/vidhi
-  VIDHI_STORAGE_BACKEND: s3
-  VIDHI_S3_BUCKET: vidhi-objects
-  VIDHI_S3_ENDPOINT_URL: http://minio:9000
-  VIDHI_S3_REGION: ap-south-1
-  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-vidhi}
-  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+  # A role that row-level security applies to. Only the migrate service connects as the owner.
+  VIDHI_DATABASE_URL: postgresql+psycopg://vidhi_app:${VIDHI_APP_DB_PASSWORD:?set VIDHI_APP_DB_PASSWORD}@db:5432/vidhi
+  VIDHI_STORAGE_BACKEND: ${VIDHI_STORAGE_BACKEND:-local}
+  VIDHI_STORAGE_DIR: /app/data/objects
+  VIDHI_S3_BUCKET: ${VIDHI_S3_BUCKET:-}
+  VIDHI_S3_ENDPOINT_URL: ${VIDHI_S3_ENDPOINT_URL:-}
+  VIDHI_S3_REGION: ${VIDHI_S3_REGION:-ap-south-1}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
   VIDHI_JWT_SECRET: ${VIDHI_JWT_SECRET:?set VIDHI_JWT_SECRET}
   VIDHI_PLATFORM_ADMINS: ${VIDHI_PLATFORM_ADMINS:-}
   VIDHI_CORS_ORIGINS: http://localhost:3000
   VIDHI_PUBLIC_API_URL: http://localhost:8000/api
+  VIDHI_PUBLIC_WEB_URL: http://localhost:3000
+  VIDHI_MAIL_BACKEND: ${VIDHI_MAIL_BACKEND:-none}
+  VIDHI_MAIL_FROM: ${VIDHI_MAIL_FROM:-Vidhi <no-reply@localhost>}
+  VIDHI_SMTP_HOST: ${VIDHI_SMTP_HOST:-}
+  VIDHI_SMTP_PORT: ${VIDHI_SMTP_PORT:-587}
+  VIDHI_SMTP_USERNAME: ${VIDHI_SMTP_USERNAME:-}
+  VIDHI_SMTP_PASSWORD: ${VIDHI_SMTP_PASSWORD:-}
   VIDHI_LLM_PROVIDER: ${VIDHI_LLM_PROVIDER:-anthropic}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   VIDHI_REDIS_URL: redis://redis:6379/0
@@ -40,31 +50,6 @@ services:
       interval: 5s
       retries: 20
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-vidhi}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-    volumes: [miniodata:/data]
-    ports: ["9001:9001"]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      retries: 20
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio: { condition: service_healthy }
-    entrypoint: >
-      /bin/sh -c "mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
-                  mc mb --ignore-existing local/vidhi-objects &&
-                  mc anonymous set none local/vidhi-objects"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-vidhi}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
@@ -74,7 +59,7 @@ services:
       retries: 20
 
   clamav:
-    image: clamav/clamav:stable
+    image: clamav/clamav:1.5.5-debian
     # clamd's default stream limit (25 MB) is below the upload limit; a larger file gets no verdict
     # and would wait in the queue forever. Set the limits from VIDHI_MAX_UPLOAD_MB (old lines are
     # removed first, so restarts do not stack them), then start the image's own init.
@@ -98,18 +83,21 @@ services:
 
   migrate:
     build: ./backend
-    command: ["alembic", "upgrade", "head"]
-    environment: *backend-env
+    command: ["sh", "-c", "alembic upgrade head && python -m app.row_security create-role vidhi_app"]
+    environment:
+      <<: *backend-env
+      VIDHI_DATABASE_URL: postgresql+psycopg://vidhi:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/vidhi
+      VIDHI_APP_DB_PASSWORD: ${VIDHI_APP_DB_PASSWORD:?set VIDHI_APP_DB_PASSWORD}
     depends_on:
       db: { condition: service_healthy }
 
   api:
     build: ./backend
     environment: *backend-env
+    volumes: [objects:/app/data]
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      minio-init: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/ready', timeout=3).status == 200 else 1)"]
@@ -121,9 +109,9 @@ services:
     build: ./backend
     command: ["python", "-m", "app.worker"]
     environment: *backend-env
+    volumes: [objects:/app/data]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      minio-init: { condition: service_completed_successfully }
       clamav: { condition: service_healthy }
 
   web:
@@ -137,5 +125,5 @@ services:
 
 volumes:
   pgdata:
-  miniodata:
+  objects:
   clamdb:

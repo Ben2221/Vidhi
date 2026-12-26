@@ -171,7 +171,7 @@ def _not_in_force(db: Session, as_of: str) -> set[str]:
     Dates that are not recorded never hide a version: the caller sees both and the missing date.
     """
     rows = db.execute(select(LegalAuthority.id, LegalAuthority.supersedes_id, LegalAuthority.effective_date)
-                      .where(LegalAuthority.authority_type != "judgment")).all()
+                      .where(LegalAuthority.authority_type != "judgment", LegalAuthority.status == "ready")).all()
     previous = {r.id: r.supersedes_id for r in rows}
     out: set[str] = set()
     for r in rows:
@@ -205,7 +205,8 @@ def search_authorities(
     """
     is_judgment = LegalAuthority.authority_type == "judgment"
     relevant_date = case((is_judgment, LegalAuthority.decision_date), else_=LegalAuthority.effective_date)
-    stmt = select(AuthorityPassage, LegalAuthority).join(LegalAuthority, LegalAuthority.id == AuthorityPassage.authority_id)
+    stmt = select(AuthorityPassage, LegalAuthority).join(LegalAuthority, LegalAuthority.id == AuthorityPassage.authority_id)\
+        .where(LegalAuthority.status == "ready")
     if as_of:
         stmt = stmt.where(LegalAuthority.is_current.is_(True) | ~is_judgment)
         if hidden := _not_in_force(db, as_of):

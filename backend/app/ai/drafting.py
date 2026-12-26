@@ -15,11 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..deps import Ctx
+from ..labels import place
 from ..models import Document, DocumentPage, Draft, Matter, MatterEvent
 from ..retrieval import Passage
 from ..versions import exclusion_notice, superseded
 from .dates import sentence_around
-from .provider import LLMResult, ProviderUnavailable, get_provider
+from .provider import LLMResult, ProviderUnavailable
 from .validation import validate_statements
 from .workflows import (
     DISCLAIMER,
@@ -33,6 +34,7 @@ from .workflows import (
     _source_view,
     _statement_schema,
     build_pack,
+    generate,
     sources_md,
     statement_md,
 )
@@ -74,8 +76,8 @@ def list_of_dates(db: Session, ctx: Ctx, matter: Matter, include_unreviewed: boo
     for e in chosen:
         date = e.event_date or f"{e.date_text} (date not fully stated)"
         flag = " _(unreviewed)_" if e.review_status != "approved" else ""
-        conflict = f" **[Possible conflict: check]**" if e.conflict_note else ""
-        src = f"{files.get(e.document_id, 'document')}, p.{e.page_number}" if e.document_id else "Lawyer entry"
+        conflict = " **[Possible conflict: check]**" if e.conflict_note else ""
+        src = f"{files.get(e.document_id, 'document')}, {place(files.get(e.document_id), e.page_number)}" if e.document_id else "Lawyer entry"
         lines.append(f"| {_cell(date)} | {_cell(e.description)}{flag}{conflict} | {_cell(src)} |")
         if e.document_id:
             sources.append({"label": f"E{len(sources) + 1}", "kind": "document", "document_id": e.document_id,
@@ -202,7 +204,7 @@ def case_review(db: Session, ctx: Ctx, matter: Matter, focus: str | None = None)
         user = (f"{_matter_line(matter)}\n\n"
                 f"{sources_xml}\n\nReview this case file.{focus_line}")
         try:
-            result = get_provider().generate_json(system=CASE_REVIEW_SYSTEM, user=user, schema=CASE_REVIEW_SCHEMA)
+            result = generate(db, ctx, "case_review", matter.id, system=CASE_REVIEW_SYSTEM, user=user, schema=CASE_REVIEW_SCHEMA)
             out = result.data
         except ProviderUnavailable as exc:
             out = _deterministic_review(db, ctx, matter, by_label)

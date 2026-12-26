@@ -29,7 +29,8 @@ def extract(ext: str, data: bytes) -> list[parser.ExtractedPage]:
         return parser.extract(ext, data, max_pages=s.max_document_pages, ocr_languages=s.ocr_languages)
     cmd = [sys.executable, "-m", "app.ingestion.child", ext, str(s.max_document_pages), s.ocr_languages, str(s.parser_memory_mb)]
     try:
-        proc = subprocess.run(cmd, input=data, capture_output=True, timeout=s.parser_timeout_seconds, env=_child_env())
+        proc = subprocess.run(cmd, input=data, capture_output=True, timeout=s.parser_timeout_seconds,  # noqa: S603 - fixed command
+                              env=_child_env())
     except subprocess.TimeoutExpired as exc:
         raise parser.FileRejected("The file took too long to read. Split it into smaller files.") from exc
     try:

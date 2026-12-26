@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, download, type Doc } from "@/lib/api";
+import { api, download, place, type Doc } from "@/lib/api";
 
 const DOC_TYPES = [
   "unclassified", "plaint_or_petition", "written_statement_or_reply", "affidavit", "judgment_or_order",
@@ -96,7 +96,7 @@ export default function DocumentsTab({ matterId, canEdit }: { matterId: string; 
           {hits.map((h, i) => (
             <div key={i} className="source">
               <Link href={`/matters/${matterId}/documents/${h.document_id}?page=${h.page_number}&q=${encodeURIComponent(q)}`}>
-                {h.filename}, page {h.page_number}
+                {h.filename}, {place(h.filename, h.page_number)}
               </Link>
               <div className="text">{h.text}</div>
             </div>

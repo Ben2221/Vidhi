@@ -8,6 +8,7 @@ No autonomous agents; every input, output and source id is recorded.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -15,7 +16,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from .. import usage
 from ..deps import Ctx
+from ..labels import place
 from ..models import AIExecution, Document, DocumentPage, Draft, Matter, MatterEvent
 from ..retrieval import MIN_COVERAGE, Passage, search_authorities, search_matter
 from ..versions import exclusion_notice, superseded
@@ -190,6 +193,23 @@ def _join(*notices: str | None) -> str | None:
     return " ".join(n for n in notices if n) or None
 
 
+def generate(db: Session, ctx: Ctx, workflow: str, matter_id: str | None, *, system: str, user: str, schema: dict,
+             effort: str | None = None) -> LLMResult:
+    """The only way workflows call a model: checks the allowance, records what was used, and holds no
+    database transaction while the model works (a call can take minutes)."""
+    usage.check(db, ctx.tenant_id, ctx.user_id)
+    provider = get_provider()
+    db.commit()
+    try:
+        result = provider.generate_json(system=system, user=user, schema=schema, effort=effort)
+    except ProviderUnavailable as exc:
+        if exc.usage:
+            usage.record(db, ctx.tenant_id, ctx.user_id, matter_id, workflow, None, exc)
+        raise
+    usage.record(db, ctx.tenant_id, ctx.user_id, matter_id, workflow, result)
+    return result
+
+
 def _record(db: Session, ctx: Ctx, *, matter_id: str | None, workflow: str, prompt_version: str, query: str | None,
             source_ids: list[str], output: dict, validation: dict, result: LLMResult | None) -> AIExecution:
     ex = AIExecution(
@@ -243,7 +263,7 @@ def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, docume
             f"{sources_xml}\n\nQuestion from the advocate:\n<question>{_safe(question)}</question>"
         )
         try:
-            result = get_provider().generate_json(system=SYSTEM_RULES, user=user, schema=QA_SCHEMA)
+            result = generate(db, ctx, "matter_qa", matter.id, system=SYSTEM_RULES, user=user, schema=QA_SCHEMA)
             output = result.data
         except ProviderUnavailable as exc:
             relevant = [lbl for lbl, p in by_label.items() if p.meta.get("coverage", 1.0) >= MIN_COVERAGE]
@@ -252,7 +272,8 @@ def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, docume
                 "status": "partial",
                 "statements": [
                     {
-                        "text": f"Relevant passage from {by_label[lbl].meta['filename']}, page {by_label[lbl].meta['page_number']}.",
+                        "text": f"Relevant passage from {by_label[lbl].meta['filename']}, "
+                                f"{place(by_label[lbl].meta['filename'], by_label[lbl].meta['page_number'], long=True)}.",
                         "kind": "source_excerpt",
                         "citations": [{"source_id": lbl, "quote": texts[lbl][:300]}],
                     }
@@ -343,100 +364,121 @@ def _drop_reviewed(events: list[dict], reviewed: list[MatterEvent]) -> tuple[lis
     return [e for i, e in enumerate(events) if i not in gone], len(gone)
 
 
-def generate_chronology(db: Session, ctx: Ctx, matter: Matter) -> dict:
-    # Keep lawyer-reviewed and manual events; replace only unreviewed machine suggestions.
-    db.execute(
-        delete(MatterEvent).where(
-            MatterEvent.matter_id == matter.id,
-            MatterEvent.tenant_id == ctx.tenant_id,
-            MatterEvent.origin.in_(["ai", "rule"]),
-            MatterEvent.review_status == "suggested",
-        )
-    )
-    docs = db.scalars(
-        select(Document).where(Document.matter_id == matter.id, Document.tenant_id == ctx.tenant_id, Document.status == "ready")
-    ).all()
+def _chunk_events(db: Session, ctx: Ctx, matter: Matter, doc: Document, pages: dict[str, DocumentPage]) -> LLMResult:
+    xml = "<sources>\n" + "\n".join(
+        f'<source id="{lbl}" file="{_attr(doc.filename)}" page="{p.page_number}">\n{_safe(p.text)}\n</source>'
+        for lbl, p in pages.items()
+    ) + "\n</sources>"
+    return generate(db, ctx, "chronology", matter.id, system=CHRONO_SYSTEM, user=f"{xml}\n\nExtract the chronology.",
+                    schema=CHRONO_SCHEMA, effort="medium")
+
+
+def generate_chronology(db: Session, ctx: Ctx, matter: Matter, progress: Callable[[int, int], None] | None = None) -> dict:
+    """Extract first, then replace the old suggestions in one short transaction.
+
+    Nothing changes if extraction is interrupted, and decisions a lawyer makes while it runs are honoured.
+    """
     older = superseded(db, ctx.tenant_id, matter.id)
-    docs = [d for d in docs if d.id not in older]
+    docs = [d for d in db.scalars(select(Document).where(
+        Document.matter_id == matter.id, Document.tenant_id == ctx.tenant_id, Document.status == "ready").order_by(Document.created_at))
+        if d.id not in older]
+    stats = {"documents": len(docs), "events_created": 0, "events_dropped_unverified": 0, "events_already_reviewed": 0,
+             "older_versions_excluded": len(older), "mode": "ai"}
+    notice = None
+    work: list[tuple[Document, list[DocumentPage]]] = []
+    for doc in docs:
+        pages = db.scalars(select(DocumentPage).where(DocumentPage.document_id == doc.id).order_by(DocumentPage.page_number)).all()
+        work += [(doc, chunk) for chunk in _chunks([p for p in pages if p.text.strip()])]
+
+    results: list[LLMResult] = []
+    found: list[tuple[Document, dict[str, DocumentPage], str, list[dict]]] = []
+    for n, (doc, chunk) in enumerate(work):
+        if progress:
+            progress(n, len(work))
+        page_by_label = {f"P{p.page_number}": p for p in chunk}
+        events: list[dict] = []
+        origin = "ai"
+        if stats["mode"] == "ai":
+            try:
+                r = _chunk_events(db, ctx, matter, doc, page_by_label)
+                results.append(r)
+                events = r.data.get("events", [])
+            except ProviderUnavailable as exc:
+                stats["mode"] = "rule"
+                notice = f"{exc}. Dates were extracted with deterministic rules instead."
+        if stats["mode"] == "rule":
+            origin = "rule"
+            events = [{**e, "source_id": lbl} for lbl, p in page_by_label.items() for e in dates.rule_events(p.text)]
+        kept = []
+        for e in events:
+            page = page_by_label.get(e.get("source_id", ""))
+            if page is None or not quote_in(e.get("quote", ""), page.text):
+                stats["events_dropped_unverified"] += 1
+            else:
+                kept.append(e)
+        found.append((doc, page_by_label, origin, kept))
+    if progress:
+        progress(len(work), len(work))
+
+    db.commit()  # start a new transaction, so that everything below sees the latest review decisions
+    # Keep lawyer-reviewed and manual events; replace only unreviewed machine suggestions.
+    db.execute(delete(MatterEvent).where(
+        MatterEvent.matter_id == matter.id, MatterEvent.tenant_id == ctx.tenant_id,
+        MatterEvent.origin.in_(["ai", "rule"]), MatterEvent.review_status == "suggested"))
+    still_there = set(db.scalars(select(Document.id).where(Document.matter_id == matter.id, Document.tenant_id == ctx.tenant_id)))
     reviewed: dict[tuple[str, int], list[MatterEvent]] = {}
     reviewed_in_older: dict[str, list[MatterEvent]] = {}  # by filename: carried over to the newer version
     for ev in db.scalars(select(MatterEvent).where(
         MatterEvent.matter_id == matter.id, MatterEvent.tenant_id == ctx.tenant_id, MatterEvent.origin.in_(["ai", "rule"])
-    )):
+    ).execution_options(populate_existing=True)):
         if ev.document_id in older:
             reviewed_in_older.setdefault(older[ev.document_id].filename, []).append(ev)
         else:
             reviewed.setdefault((ev.document_id, ev.page_number), []).append(ev)
-    provider = get_provider()
-    stats = {"documents": len(docs), "events_created": 0, "events_dropped_unverified": 0, "events_already_reviewed": 0,
-             "older_versions_excluded": len(older), "mode": "ai"}
-    results: list[LLMResult] = []
-    notice = None
-
-    for doc in docs:
-        pages = db.scalars(
-            select(DocumentPage).where(DocumentPage.document_id == doc.id).order_by(DocumentPage.page_number)
-        ).all()
-        for chunk in _chunks([p for p in pages if p.text.strip()]):
-            page_by_label = {f"P{p.page_number}": p for p in chunk}
-            events: list[dict] = []
-            origin = "ai"
-            if stats["mode"] == "ai":
-                xml = "<sources>\n" + "\n".join(
-                    f'<source id="{lbl}" file="{_attr(doc.filename)}" page="{p.page_number}">\n{_safe(p.text)}\n</source>'
-                    for lbl, p in page_by_label.items()
-                ) + "\n</sources>"
-                try:
-                    r = provider.generate_json(system=CHRONO_SYSTEM, user=f"{xml}\n\nExtract the chronology.", schema=CHRONO_SCHEMA, effort="medium")
-                    results.append(r)
-                    events = r.data.get("events", [])
-                except ProviderUnavailable as exc:
-                    stats["mode"] = "rule"
-                    notice = f"{exc}. Dates were extracted with deterministic rules instead."
-            if stats["mode"] == "rule":
-                origin = "rule"
-                events = [{**e, "source_id": lbl} for lbl, p in page_by_label.items() for e in dates.rule_events(p.text)]
-            by_page: dict[str, list[dict]] = {}
-            for e in events:
-                page = page_by_label.get(e.get("source_id", ""))
-                if page is None or not quote_in(e.get("quote", ""), page.text):
-                    stats["events_dropped_unverified"] += 1
-                    continue
-                by_page.setdefault(e["source_id"], []).append(e)
-            fresh: list[dict] = []
-            for lbl, found in by_page.items():
-                kept, skipped = _drop_reviewed(found, reviewed.get((doc.id, page_by_label[lbl].page_number), []))
-                fresh += kept
-                stats["events_already_reviewed"] += skipped
-            fresh, skipped = _drop_reviewed(fresh, reviewed_in_older.get(doc.filename, []))
+    for doc, page_by_label, origin, events in found:
+        if doc.id not in still_there:
+            continue  # deleted while we were reading
+        by_page: dict[str, list[dict]] = {}
+        for e in events:
+            by_page.setdefault(e["source_id"], []).append(e)
+        fresh: list[dict] = []
+        for lbl, on_page in by_page.items():
+            kept, skipped = _drop_reviewed(on_page, reviewed.get((doc.id, page_by_label[lbl].page_number), []))
+            fresh += kept
             stats["events_already_reviewed"] += skipped
-            for e in fresh:
-                page = page_by_label[e["source_id"]]
-                iso = _valid_iso(e.get("date_iso"))
-                db.add(
-                    MatterEvent(
-                        tenant_id=ctx.tenant_id,
-                        matter_id=matter.id,
-                        event_date=iso,
-                        date_text=(e.get("date_text") or "")[:120],
-                        description=e.get("description", "")[:2000],
-                        actors=e.get("actors", [])[:20],
-                        amounts=e.get("amounts", [])[:20],
-                        document_id=doc.id,
-                        page_number=page.page_number,
-                        source_quote=e.get("quote", "")[:1000],
-                        origin=origin,
-                    )
-                )
-                stats["events_created"] += 1
+        fresh, skipped = _drop_reviewed(fresh, reviewed_in_older.get(doc.filename, []))
+        stats["events_already_reviewed"] += skipped
+        for e in fresh:
+            db.add(MatterEvent(
+                tenant_id=ctx.tenant_id,
+                matter_id=matter.id,
+                event_date=_valid_iso(e.get("date_iso")),
+                date_text=(e.get("date_text") or "")[:120],
+                description=e.get("description", "")[:2000],
+                actors=e.get("actors", [])[:20],
+                amounts=e.get("amounts", [])[:20],
+                document_id=doc.id,
+                page_number=page_by_label[e["source_id"]].page_number,
+                source_quote=e.get("quote", "")[:1000],
+                origin=origin,
+            ))
+            stats["events_created"] += 1
     db.flush()
     refresh_conflicts(db, ctx.tenant_id, matter.id)
-    first = results[0] if results else None
     _record(db, ctx, matter_id=matter.id, workflow="chronology", prompt_version=CHRONO_PROMPT_VERSION, query=None,
             source_ids=[d.id for d in docs], output={"stats": stats}, validation={"dropped_unverified": stats["events_dropped_unverified"]},
-            result=first)
+            result=_combined(results))
     db.commit()
     return {**stats, "notice": _join(notice, exclusion_notice(older))}
+
+
+def _combined(results: list[LLMResult]) -> LLMResult | None:
+    """Several model calls as one record, with their time and tokens added up."""
+    if not results:
+        return None
+    total = {k: sum(int(r.usage.get(k) or 0) for r in results) for k in ("input_tokens", "output_tokens")}
+    return LLMResult(data={}, provider=results[0].provider, model=results[0].model,
+                     latency_ms=sum(r.latency_ms for r in results), usage={**total, "calls": len(results)})
 
 
 def refresh_conflicts(db: Session, tenant_id: str, matter_id: str) -> None:
@@ -448,7 +490,7 @@ def refresh_conflicts(db: Session, tenant_id: str, matter_id: str) -> None:
     filenames = dict(db.execute(select(Document.id, Document.filename).where(Document.matter_id == matter_id)).all())
     rows = [
         {"event_date": e.event_date, "description": e.description,
-         "where": f"{filenames.get(e.document_id, 'manual entry')} p.{e.page_number}" if e.document_id else "manual entry"}
+         "where": f"{filenames.get(e.document_id, 'document')} {place(filenames.get(e.document_id), e.page_number)}" if e.document_id else "manual entry"}
         for e in events
     ]
     notes = dates.find_conflicts(rows)
@@ -489,7 +531,7 @@ def sources_md(by_label: dict[str, Passage]) -> list[str]:
                 + (f" - {m['source_url']}" if m.get("source_url") else "")
             )
         else:
-            lines.append(f"- [{lbl}] {m.get('filename')}, page {m.get('page_number')}"
+            lines.append(f"- [{lbl}] {m.get('filename')}, {place(m.get('filename'), m.get('page_number'), long=True)}"
                          + (f" (older version, v{m.get('version')})" if m.get("superseded") else ""))
     return lines
 
@@ -520,8 +562,8 @@ def research_note(db: Session, ctx: Ctx, question: str, matter: Matter | None, f
     else:
         ctx_line = f"Matter: {_attr(matter.title)} ({_attr(matter.court or 'court unknown')})\n\n" if matter else ""
         try:
-            result = get_provider().generate_json(
-                system=RESEARCH_SYSTEM, user=f"{ctx_line}{sources_xml}\n\n<question>{_safe(question)}</question>", schema=RESEARCH_SCHEMA
+            result = generate(
+                db, ctx, "research_note", matter.id if matter else None, system=RESEARCH_SYSTEM, user=f"{ctx_line}{sources_xml}\n\n<question>{_safe(question)}</question>", schema=RESEARCH_SCHEMA
             )
             out = result.data
         except ProviderUnavailable as exc:
@@ -532,7 +574,7 @@ def research_note(db: Session, ctx: Ctx, question: str, matter: Matter | None, f
                 "issues": [{
                     "issue": "Most relevant passages (no AI analysis)",
                     "statements": [
-                        {"text": f"{p.meta.get('title') or p.meta.get('filename')} - {p.meta.get('locator') or 'page ' + str(p.meta.get('page_number'))}",
+                        {"text": f"{p.meta.get('title') or p.meta.get('filename')} - {p.meta.get('locator') or place(p.meta.get('filename'), p.meta.get('page_number'), long=True)}",
                          "kind": "source_excerpt", "citations": [{"source_id": lbl, "quote": texts[lbl][:300]}]}
                         for lbl, p in list(by_label.items())[:8]
                     ],

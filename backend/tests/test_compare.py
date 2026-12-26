@@ -53,7 +53,7 @@ def test_word_diff_and_report():
     md = report_markdown("old.pdf", "new.pdf", compare(V1, V2), None)
     assert "# DOCUMENT COMPARISON" in md and "## Material changes" in md
     assert "**45**" in md and "**60**" in md
-    assert "| p. 1 | p. 1 |" in md
+    assert "| p.1 | p.1 |" in md
 
 
 def test_compare_api_and_draft(register, pdf, ingest):

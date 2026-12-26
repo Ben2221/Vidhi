@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/Shell";
-import { api, ApiError, type DeadlineResult, type LimitationRule, type Task } from "@/lib/api";
+import { api, ApiError, place, type DeadlineResult, type LimitationRule, type Task } from "@/lib/api";
 
 const KIND_BADGE: Record<string, string> = { hearing: "", deadline: "bad", task: "ok" };
 
@@ -88,7 +88,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                   <span className="badge warn">suggested</span>
                   <strong>{t.due_date}</strong> <span>{t.title}</span>
                   <span className="grow" />
-                  {sourceLink(matterId, t) && <Link href={sourceLink(matterId, t)!}>Open source, p. {t.page_number}</Link>}
+                  {sourceLink(matterId, t) && <Link href={sourceLink(matterId, t)!}>Open source, {place(t.document_name, t.page_number)}</Link>}
                   {canEdit && canApprove && (
                     <>
                       <button className="secondary" onClick={() => patch(t.id, { review_status: "approved" })}>Approve</button>
@@ -130,7 +130,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                         <div style={{ whiteSpace: "pre-wrap" }}>{t.basis}</div>
                       </details>
                     )}
-                    {sourceLink(matterId, t) && <div className="small"><Link href={sourceLink(matterId, t)!}>Source, p. {t.page_number}</Link></div>}
+                    {sourceLink(matterId, t) && <div className="small"><Link href={sourceLink(matterId, t)!}>Source, {place(t.document_name, t.page_number)}</Link></div>}
                     {outcomeFor === t.id && <OutcomeForm matterId={matterId} task={t} onDone={() => { setOutcomeFor(null); load(); }} onError={setError} />}
                   </td>
                   <td>

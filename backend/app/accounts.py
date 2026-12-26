@@ -178,13 +178,13 @@ def disable_mfa(user: User) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from .db import session_factory
+    from .db import system_session
 
     ap = argparse.ArgumentParser(prog="python -m app.accounts", description="Help a user who is locked out.")
     ap.add_argument("action", choices=["reset-link", "disable-mfa"])
     ap.add_argument("email")
     args = ap.parse_args(argv)
-    db = session_factory()()
+    db = system_session()
     try:
         user = db.scalar(select(User).where(User.email == args.email.strip().lower()))
         if user is None:

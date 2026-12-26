@@ -23,7 +23,7 @@ def test_init_db_is_idempotent():
     init_db()
 
 
-def test_downgrade_and_upgrade_keep_rows(register):
+def test_downgrade_and_upgrade_keep_rows(owner_database, register):
     """Copying a table on SQLite must not cascade to the rows that refer to it."""
     from alembic import command
     from sqlalchemy import text
@@ -44,3 +44,19 @@ def test_downgrade_and_upgrade_keep_rows(register):
     with engine.connect() as c:
         for table in ("users", "memberships", "matters", "matter_access"):
             assert c.execute(text(f"select count(*) from {table}")).scalar() == 1
+
+
+def test_alembic_command_line_commits(tmp_path, monkeypatch):
+    from alembic import command
+    from alembic.config import Config
+
+    from app import db
+    from app.config import get_settings
+
+    monkeypatch.setenv("VIDHI_DATABASE_URL", f"sqlite:///{(tmp_path / 'cli.db').as_posix()}")
+    get_settings.cache_clear()
+    db.reset_engine()
+    command.upgrade(Config(str(db.MIGRATIONS_DIR.parent / "alembic.ini")), "head")
+    db.reset_engine()
+    with db.get_engine().connect() as c:
+        assert c.exec_driver_sql("select version_num from alembic_version").scalar()
