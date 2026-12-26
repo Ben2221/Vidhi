@@ -242,16 +242,16 @@ What is already good: permission checks run before retrieval; cross-firm and mat
 | S1 | Unregistered platform-admin addresses can be claimed | High | Reproduced; fixed |
 | S2 | Quarantined files leave through export (D3) | High | Reproduced; fixed |
 | S3 | Tenant isolation relies on every query being written correctly; there is no row-level security behind it | High | By reading |
-| S4 | No multi-factor authentication or password reset; 12-hour token in `localStorage`, and signing out does not revoke it | High | By reading |
+| S4 | No multi-factor authentication or password reset; 12-hour token in `localStorage`, and signing out does not revoke it | High | By reading; fixed, except that the token is still in `localStorage` |
 | S5 | No limit on AI use per user or firm | High | By reading |
 | S6 | A small Word file can expand enormously: a 199 KB file holding 200 MB passed validation. Parsing has no time or memory limit | Medium | Reproduced; fixed |
 | S7 | Filenames and authority titles are placed unescaped in the prompt, so a crafted filename can forge a source entry. Page text is escaped | Medium | Reproduced; fixed |
-| S8 | Approval is not consistently restricted: staff can approve chronology events, though not drafts. Renaming an approved draft keeps its approval | Medium | Reproduced |
-| S9 | View-only users can add research drafts to a matter and export the whole file | Medium | Reproduced |
-| S10 | An admin can add another firm's user without consent and sees that person's name. Sign-in always opens the oldest membership, with no way to switch | Medium | Reproduced |
-| S11 | The only owner can demote themselves, leaving a firm without one | Medium | Reproduced |
+| S8 | Approval is not consistently restricted: staff can approve chronology events, though not drafts. Renaming an approved draft keeps its approval | Medium | Reproduced; fixed |
+| S9 | View-only users can add research drafts to a matter and export the whole file | Medium | Reproduced; fixed |
+| S10 | An admin can add another firm's user without consent and sees that person's name. Sign-in always opens the oldest membership, with no way to switch | Medium | Reproduced; fixed |
+| S11 | The only owner can demote themselves, leaving a firm without one | Medium | Reproduced; fixed |
 | S12 | Authority uploads are not scanned for malware and are parsed inside the API process | Medium | By reading |
-| S13 | Sign-in timing reveals registered emails (about 740 ms against 30 ms). Registration also confirms them and is not throttled | Low | Reproduced |
+| S13 | Sign-in timing reveals registered emails (about 740 ms against 30 ms). Registration also confirms them and is not throttled | Low | Reproduced; fixed |
 | S14 | The audit log can be altered by the application's database user, and viewing a document is not logged | Low | By reading |
 | S15 | No content security policy on the web application | Low | By reading |
 

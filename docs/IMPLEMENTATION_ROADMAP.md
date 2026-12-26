@@ -44,12 +44,12 @@ Do these first. They are independent, so each can be its own commit.
 
 | Work | Findings | Size |
 |---|---|---|
-| One policy for who may approve events, dates and drafts; any edit to an approved draft returns it to draft | S8 | S |
-| Require edit access to add drafts; decide whether viewers may export | S9 | S |
-| Invitations that the invited person accepts; firm switcher; always keep one owner | S10, S11 | M |
-| Password reset and email verification (needs an email provider) | S4 | M |
-| Multi-factor authentication for owners and admins; shorter sessions with revocation | S4 | M |
-| Equal-time sign-in failures; throttle registration | S13 | S |
+| Done: one policy for who may approve events, dates and drafts; any edit to an approved draft returns it to draft | S8 | S |
+| Done: require edit access to add drafts; decide whether viewers may export | S9 | S |
+| Done: invitations that the invited person accepts; firm switcher; always keep one owner | S10, S11 | M |
+| Done: password reset and email verification (needs an email provider) | S4 | M |
+| Done: multi-factor authentication for owners and admins; shorter sessions with revocation | S4 | M |
+| Done: equal-time sign-in failures; throttle registration | S13 | S |
 
 ### 1C. Foundations for later phases
 
@@ -164,4 +164,6 @@ A small pilot using synthetic or fully anonymised files can start after Phase 1.
 
 1A is done. Regression tests are in `backend/tests/test_phase1_fixes.py` and `test_phase1_grounding.py`. The deadline table still needs an advocate: every computed date says it has not been reviewed, and `RULES_REVIEWED_BY` in `diary.py` records the review once it happens.
 
-Next: 1B, roles and accounts.
+1B is done; tests are in `backend/tests/test_accounts.py`. Defaults chosen until the founder decides otherwise: view-only users cannot export (an owner can allow it), and no e-mail provider is configured (any SMTP service works). Tokens are still kept in `localStorage`; moving them to cookies is part of Phase 8.
+
+Next: 1C, foundations.

@@ -25,10 +25,22 @@ def run_migrations_online() -> None:
 
 
 def _run(connection) -> None:
+    # On SQLite some changes copy a table and drop the original. With foreign keys on, that drop would
+    # delete every row that refers to it. The setting has no effect inside a transaction, so check it.
+    sqlite = connection.dialect.name == "sqlite"
+    enforced = sqlite and connection.exec_driver_sql("PRAGMA foreign_keys").scalar()
+    if enforced:
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        if connection.exec_driver_sql("PRAGMA foreign_keys").scalar():
+            raise RuntimeError("Could not switch off foreign keys; run migrations on a fresh connection")
     # render_as_batch: lets ALTER TABLE work on SQLite (dev/test) as well as PostgreSQL.
     context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True, compare_type=True)
     with context.begin_transaction():
         context.run_migrations()
+    if enforced:
+        broken = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+        if broken:
+            raise RuntimeError(f"Migration left {len(broken)} broken references. Restore the database from a backup")
 
 
 if context.is_offline_mode():

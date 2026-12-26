@@ -8,12 +8,15 @@ import { api, getToken, setToken, type Me } from "@/lib/api";
 const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext);
 
-const PUBLIC = ["/login"];
+type Firm = { tenant_id: string; name: string; current: boolean };
+
+const PUBLIC = ["/login", "/reset", "/verify", "/invite"];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
+  const [firms, setFirms] = useState<Firm[]>([]);
   const isPublic = PUBLIC.includes(pathname);
 
   useEffect(() => {
@@ -24,6 +27,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     }
     api<Me>("/auth/me").then(setMe).catch(() => router.replace("/login"));
   }, [isPublic, pathname, router]);
+
+  useEffect(() => {
+    if (me) api<Firm[]>("/auth/firms").then(setFirms).catch(() => setFirms([]));
+  }, [me?.tenant_id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function switchFirm(tenant_id: string) {
+    const r = await api<{ access_token: string }>("/auth/switch", { method: "POST", json: { tenant_id } });
+    setToken(r.access_token);
+    window.location.href = "/matters"; // a full load, so nothing from the previous firm stays on screen
+  }
 
   if (isPublic) return <>{children}</>;
   if (!me) return <div className="page muted">Loading…</div>;
@@ -41,12 +54,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Link href="/drafts">Drafts</Link>
           {(me.role === "owner" || me.role === "admin" || me.is_platform_admin) && <Link href="/admin">Administration</Link>}
         </nav>
+        {firms.length > 1 && (
+          <select aria-label="Firm" value={me.tenant_id} onChange={(e) => switchFirm(e.target.value)} style={{ width: 180 }}>
+            {firms.map((f) => <option key={f.tenant_id} value={f.tenant_id}>{f.name}</option>)}
+          </select>
+        )}
         <Link href="/account" className="muted small">
           {me.name} · {me.tenant_name} · {me.role}
         </Link>
         <button
           className="ghost"
-          onClick={() => {
+          onClick={async () => {
+            await api("/auth/logout", { method: "POST" }).catch(() => undefined);
             setToken(null);
             router.replace("/login");
           }}

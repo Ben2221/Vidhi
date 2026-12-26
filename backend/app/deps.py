@@ -10,20 +10,25 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .accounts import live_session
 from .config import get_settings
 from .db import get_db
-from .models import Matter, MatterAccess, Membership, User
+from .models import Matter, MatterAccess, Membership, Tenant, User
 from .security import decode_token
 
 bearer = HTTPBearer(auto_error=False)
 
 TENANT_WIDE_ROLES = {"owner", "admin"}
 WRITE_PERMS = {"edit", "owner"}
+# Who may approve machine suggestions, chronology events and drafts. Staff prepare; they do not approve.
+APPROVER_ROLES = {"owner", "admin", "advocate", "reviewer"}
+# Firm settings, stored in Tenant.policy. Owners change them under Administration.
+POLICY_DEFAULTS = {"viewers_can_export": False, "require_admin_mfa": False}
 
 
 @dataclass
@@ -31,6 +36,7 @@ class Ctx:
     user: User
     tenant_id: str
     role: str
+    session_id: str | None = None
 
     @property
     def user_id(self) -> str:
@@ -41,13 +47,26 @@ class Ctx:
         return self.role in TENANT_WIDE_ROLES
 
     @property
+    def can_approve(self) -> bool:
+        return self.role in APPROVER_ROLES
+
+    @property
     def is_platform_admin(self) -> bool:
         # Listed in the settings and confirmed by an operator: anyone can register a listed address first.
         return self.user.platform_admin_confirmed and self.user.email.lower() in get_settings().platform_admin_emails
 
 
+def firm_policy(db: Session, tenant_id: str) -> dict[str, bool]:
+    tenant = db.get(Tenant, tenant_id)
+    return POLICY_DEFAULTS | {k: v for k, v in (tenant.policy if tenant else {}).items() if k in POLICY_DEFAULTS}
+
+
+def _blocked(code: str, message: str) -> HTTPException:
+    return HTTPException(status.HTTP_403_FORBIDDEN, {"code": code, "message": message})
+
+
 def get_ctx(
-    creds: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)
+    request: Request, creds: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)
 ) -> Ctx:
     unauthorized = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated", {"WWW-Authenticate": "Bearer"})
     if creds is None:
@@ -64,9 +83,22 @@ def get_ctx(
             Membership.user_id == user.id, Membership.tenant_id == claims.get("tid"), Membership.status == "active"
         )
     )
-    if membership is None:
+    if membership is None or live_session(db, claims.get("sid"), user.id) is None:
         raise unauthorized
-    return Ctx(user=user, tenant_id=membership.tenant_id, role=membership.role)
+    ctx = Ctx(user=user, tenant_id=membership.tenant_id, role=membership.role, session_id=claims["sid"])
+    if not request.url.path.startswith("/api/auth/"):  # account pages stay open so the user can comply
+        s = get_settings()
+        if s.require_verified_email and user.email_verified_at is None:
+            raise _blocked("verify_email", "Confirm your e-mail address first. Open the link we sent you.")
+        if ctx.is_tenant_admin and user.mfa_enabled_at is None and (
+                s.require_admin_mfa or firm_policy(db, ctx.tenant_id)["require_admin_mfa"]):
+            raise _blocked("mfa_setup", "Owners and admins of this firm must set up an authenticator app first.")
+    return ctx
+
+
+def require_approver(ctx: Ctx, what: str = "approve or reject this") -> None:
+    if not ctx.can_approve:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Only an advocate, reviewer, admin or owner can {what}")
 
 
 def require_tenant_admin(ctx: Ctx = Depends(get_ctx)) -> Ctx:

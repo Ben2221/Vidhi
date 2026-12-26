@@ -13,7 +13,7 @@ export function setToken(token: string | null) {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code: string | null = null) {
     super(message);
   }
 }
@@ -22,6 +22,7 @@ function detail(body: unknown, fallback: string): string {
   if (body && typeof body === "object" && "detail" in body) {
     const d = (body as { detail: unknown }).detail;
     if (typeof d === "string") return d;
+    if (d && typeof d === "object" && "message" in d) return String((d as { message: unknown }).message);
     if (Array.isArray(d)) return d.map((x) => (x as { msg?: string }).msg ?? JSON.stringify(x)).join("; ");
   }
   return fallback;
@@ -48,7 +49,11 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     } catch {
       /* not json */
     }
-    throw new ApiError(res.status, detail(parsed, `${res.status} ${res.statusText}`));
+    const code = (parsed as { detail?: { code?: string } } | null)?.detail?.code ?? null;
+    if ((code === "mfa_setup" || code === "verify_email") && window.location.pathname !== "/account") {
+      window.location.href = `/account?needs=${code}`;
+    }
+    throw new ApiError(res.status, detail(parsed, `${res.status} ${res.statusText}`), code);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -80,6 +85,10 @@ export type Me = {
   tenant_name: string;
   role: string;
   is_platform_admin: boolean;
+  can_approve: boolean;
+  email_verified: boolean;
+  mfa_enabled: boolean;
+  email_available: boolean;
 };
 
 export type Matter = {

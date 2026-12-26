@@ -28,7 +28,25 @@ class Settings(BaseSettings):
     auto_migrate: bool = True
 
     jwt_secret: str = ""
-    jwt_ttl_minutes: int = 60 * 12
+    jwt_ttl_minutes: int = 60 * 12  # longest a session can last
+    session_idle_minutes: int = 120  # a session unused for this long ends
+    # Encrypts authenticator secrets. Defaults to jwt_secret; set it so that secret can be rotated alone.
+    data_key: str = ""
+    # Every firm's owners and admins must use an authenticator app. Firms can also switch this on themselves.
+    require_admin_mfa: bool = False
+
+    # Outgoing e-mail: "none", "smtp", or "log" (development: writes messages, with their links, to the log).
+    mail_backend: str = "none"
+    mail_from: str = "Vidhi <no-reply@localhost>"
+    smtp_host: str = "localhost"
+    smtp_port: int = 587
+    smtp_security: str = "starttls"  # starttls | ssl | none
+    smtp_username: str = ""
+    smtp_password: str = ""
+    # Address of the web application, used in e-mailed links.
+    public_web_url: str = "http://localhost:3000"
+    # Refuse everything except account pages until the address is confirmed. Needs outgoing e-mail.
+    require_verified_email: bool = False
 
     # Comma-separated e-mails allowed to manage the shared public-law corpus and source registry.
     # Each account must also be confirmed once: python -m app.platform_admin grant <email>
@@ -87,6 +105,12 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
+    if s.mail_backend not in ("none", "smtp", "log"):
+        raise RuntimeError("VIDHI_MAIL_BACKEND must be none, smtp or log")
+    if s.env == "prod" and s.mail_backend == "log":
+        raise RuntimeError("VIDHI_MAIL_BACKEND=log writes sign-in links to the log; use smtp or none in production")
+    if s.require_verified_email and s.mail_backend == "none":
+        raise RuntimeError("VIDHI_REQUIRE_VERIFIED_EMAIL needs VIDHI_MAIL_BACKEND")
     if not s.jwt_secret:
         if s.env == "prod":
             raise RuntimeError("VIDHI_JWT_SECRET must be set in production")

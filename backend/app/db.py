@@ -73,6 +73,8 @@ def init_db() -> None:
     with engine.begin() as conn:
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "head")
+    if engine.dialect.name == "sqlite":
+        engine.dispose()  # migrations switch foreign keys off on their connection; new ones switch them on
 
 
 def reset_engine() -> None:

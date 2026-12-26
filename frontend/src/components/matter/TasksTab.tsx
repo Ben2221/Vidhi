@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useMe } from "@/components/Shell";
 import { api, ApiError, type DeadlineResult, type LimitationRule, type Task } from "@/lib/api";
 
 const KIND_BADGE: Record<string, string> = { hearing: "", deadline: "bad", task: "ok" };
@@ -12,6 +13,7 @@ function sourceLink(matterId: string, t: Task) {
 }
 
 export default function TasksTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {
+  const canApprove = !!useMe()?.can_approve;
   const [tasks, setTasks] = useState<Task[]>([]);
   const [form, setForm] = useState({ kind: "hearing", title: "", due_date: "", notes: "" });
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export default function TasksTab({ matterId, canEdit }: { matterId: string; canE
                   <strong>{t.due_date}</strong> <span>{t.title}</span>
                   <span className="grow" />
                   {sourceLink(matterId, t) && <Link href={sourceLink(matterId, t)!}>Open source, p. {t.page_number}</Link>}
-                  {canEdit && (
+                  {canEdit && canApprove && (
                     <>
                       <button className="secondary" onClick={() => patch(t.id, { review_status: "approved" })}>Approve</button>
                       <button className="ghost" onClick={() => patch(t.id, { review_status: "rejected" })}>Reject</button>

@@ -1,12 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import CalendarFeed from "@/components/CalendarFeed";
+import SecurityPanel from "@/components/SecurityPanel";
 import { useMe } from "@/components/Shell";
-import { api, setToken } from "@/lib/api";
+import { api, setToken, type Me } from "@/lib/api";
 
 export default function AccountPage() {
-  const me = useMe();
+  const shellMe = useMe();
+  const [fresh, setFresh] = useState<Me | null>(null);
+  const me = fresh ?? shellMe;
+  const [needs, setNeeds] = useState<string | null>(null);
+  useEffect(() => setNeeds(new URLSearchParams(window.location.search).get("needs")), []);
   const [form, setForm] = useState({ current_password: "", new_password: "", confirm: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,6 +41,8 @@ export default function AccountPage() {
   return (
     <div className="stack" style={{ maxWidth: 560 }}>
       <h1>Account</h1>
+      {needs === "mfa_setup" && !me?.mfa_enabled && <div className="notice">Your firm requires owners and admins to use an authenticator app. Set it up below to continue.</div>}
+      {needs === "verify_email" && !me?.email_verified && <div className="notice">Confirm your e-mail address to continue.</div>}
       <div className="panel small">
         <div>{me?.name}</div>
         <div className="muted">{me?.email}</div>
@@ -60,7 +67,8 @@ export default function AccountPage() {
           <button disabled={busy}>Change password</button>
         </div>
       </form>
-      <CalendarFeed />
+      {me && <SecurityPanel me={me} onChange={() => api<Me>("/auth/me").then(setFresh)} />}
+      {needs === null && <CalendarFeed />}
     </div>
   );
 }

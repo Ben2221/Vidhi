@@ -59,7 +59,8 @@ def record_outcome(matter_id: str, task_id: str, body: HearingOutcomeIn, ctx: Ct
             tenant_id=ctx.tenant_id, matter_id=m.id, event_date=t.due_date,
             date_text=date.fromisoformat(t.due_date).strftime("%d.%m.%Y"),
             description=f"Hearing ({t.title}): {t.outcome}" + (f" Next date {body.next_date}." if body.next_date else ""),
-            origin="manual", review_status="approved", reviewed_by=ctx.user_id,
+            origin="manual", review_status="approved" if ctx.can_approve else "suggested",
+            reviewed_by=ctx.user_id if ctx.can_approve else None,
         ))
     out = [t]
     if body.next_date:

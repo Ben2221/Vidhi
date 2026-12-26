@@ -116,8 +116,13 @@ class RedisWindow:
         self._guard(run, None)
 
 
-# 5 failed attempts per account / 20 per IP in 15 minutes.
-LIMITS = {"account": (5, 15 * 60), "ip": (20, 15 * 60)}
+LIMITS = {
+    "account": (5, 15 * 60),  # failed sign-ins per account
+    "ip": (20, 15 * 60),  # failed sign-ins per address
+    "register": (10, 60 * 60),  # new accounts per address
+    "mail": (3, 60 * 60),  # reset and confirmation messages per recipient
+    "mail_ip": (20, 60 * 60),  # the same, per requesting address
+}
 
 _windows: dict[str, MemoryWindow | RedisWindow] = {}
 _built_for: str | None = None
@@ -164,6 +169,10 @@ def account() -> MemoryWindow | RedisWindow:
 
 def ip() -> MemoryWindow | RedisWindow:
     return _get("ip")
+
+
+def get(name: str) -> MemoryWindow | RedisWindow:
+    return _get(name)
 
 
 def reset_all() -> None:

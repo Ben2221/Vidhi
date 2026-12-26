@@ -29,8 +29,10 @@ def _env(tmp_path, monkeypatch):
     monkeypatch.setenv("VIDHI_LLM_PROVIDER", "offline")
     monkeypatch.setenv("VIDHI_PLATFORM_ADMINS", "admin@vidhi-platform.in")
     from app import config, db, storage
+    from app import mailer
     from app.ai import provider
 
+    mailer.set_mailer(None)
     config.get_settings.cache_clear()
     db.reset_engine()
     storage.reset_store()

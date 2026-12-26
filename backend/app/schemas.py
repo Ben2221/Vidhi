@@ -20,11 +20,66 @@ class RegisterIn(BaseModel):
 
 class LoginIn(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=200)
+    code: str | None = Field(default=None, max_length=40)  # authenticator or recovery code
+
+
+class EmailIn(BaseModel):
+    email: EmailStr
+
+
+class LinkIn(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+class PasswordResetIn(LinkIn):
+    new_password: str = Field(min_length=10, max_length=200)
+
+
+class PasswordConfirmIn(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class MfaDisableIn(PasswordConfirmIn):
+    code: str = Field(default="", max_length=40)
+
+
+class CodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=40)
+
+
+class SwitchIn(BaseModel):
+    tenant_id: str
+
+
+class InviteIn(BaseModel):
+    email: EmailStr
+    role: Literal["admin", "advocate", "staff", "reviewer"] = "advocate"
+
+
+class InviteOut(ORM):
+    id: str
+    email: str
+    role: str
+    emailed: bool
+    created_at: datetime
+    expires_at: datetime
+    url: str | None = None  # only in the reply that creates it, and only when it could not be e-mailed
+
+
+class InviteAcceptIn(LinkIn):
+    # For people without an account. Existing users sign in first and send only the token.
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    password: str | None = Field(default=None, min_length=10, max_length=200)
+
+
+class PolicyIn(BaseModel):
+    viewers_can_export: bool | None = None
+    require_admin_mfa: bool | None = None
 
 
 class PasswordChangeIn(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=200)
     new_password: str = Field(min_length=10, max_length=200)
 
 
@@ -41,6 +96,10 @@ class MeOut(BaseModel):
     tenant_name: str
     role: str
     is_platform_admin: bool
+    can_approve: bool
+    email_verified: bool
+    mfa_enabled: bool
+    email_available: bool  # whether this server can send e-mail
 
 
 class MemberIn(BaseModel):

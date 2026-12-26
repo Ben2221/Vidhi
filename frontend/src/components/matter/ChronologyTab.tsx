@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useMe } from "@/components/Shell";
 import { api, type MatterEvent } from "@/lib/api";
 
 export default function ChronologyTab({ matterId, canEdit }: { matterId: string; canEdit: boolean }) {
   const [events, setEvents] = useState<MatterEvent[]>([]);
+  const canApprove = !!useMe()?.can_approve;
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -118,7 +120,7 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
               <div className="small muted">{e.origin === "ai" ? "AI-extracted" : e.origin === "rule" ? "rule-extracted" : "manual"}</div>
               {canEdit && editing !== e.id && (
                 <div>
-                  {e.review_status !== "approved" && <button className="ghost" onClick={() => patch(e.id, { review_status: "approved" })}>Approve</button>}
+                  {canApprove && e.review_status !== "approved" && <button className="ghost" onClick={() => patch(e.id, { review_status: "approved" })}>Approve</button>}
                   <button
                     className="ghost"
                     onClick={() => {
@@ -128,7 +130,7 @@ export default function ChronologyTab({ matterId, canEdit }: { matterId: string;
                   >
                     Edit
                   </button>
-                  <button className="ghost" onClick={() => patch(e.id, { review_status: "rejected" })}>Reject</button>
+                  {canApprove && <button className="ghost" onClick={() => patch(e.id, { review_status: "rejected" })}>Reject</button>}
                 </div>
               )}
             </div>

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..db import get_db
-from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, matter_permission
+from ..deps import Ctx, accessible_matter_ids, firm_policy, get_ctx, load_matter, matter_permission
 from ..downloads import content_disposition, safe_filename, withheld_reason
 from ..models import Document, DocumentPage, Draft, Matter, MatterAccess, MatterEvent, Membership, Task, User
 from ..retrieval import search_matter
@@ -155,6 +155,8 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
     Quarantined and unscanned originals are left out; the manifest lists them with the reason.
     """
     m = load_matter(db, ctx, matter_id)
+    if matter_permission(db, ctx, m) == "view" and not firm_policy(db, ctx.tenant_id)["viewers_can_export"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "View-only access does not include exporting the whole matter")
     buf = io.BytesIO()
     store = get_store()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:

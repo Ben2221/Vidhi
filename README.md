@@ -143,6 +143,21 @@ docker compose up --build
 
 A one-shot `migrate` service runs `alembic upgrade head` before the API and worker start. Documents go to a private MinIO bucket with server-side encryption. The Compose file has not been run on this machine (no Docker available), but its parts are tested: migrations and the full test suite against PostgreSQL, and the S3 store against a mocked S3.
 
+### Accounts and roles
+
+People join a firm by accepting an invitation (Administration, Team). If the server can send e-mail the link is e-mailed; otherwise the admin gets a link to pass on. Someone who belongs to several firms can switch between them in the header.
+
+Staff can prepare chronologies, drafts and diary entries, but only advocates, reviewers, admins and owners can approve them. Editing an approved draft returns it to draft. View-only users cannot export a whole matter unless an owner allows it under Firm settings.
+
+Sessions end after two hours without use or twelve hours in total, and signing out ends them on the server. Any user can add an authenticator app; an owner can require it for owners and admins, and `VIDHI_REQUIRE_ADMIN_MFA=true` requires it for every firm.
+
+E-mail is off by default. Set `VIDHI_MAIL_BACKEND=smtp` and the `VIDHI_SMTP_*` settings to use any SMTP service. Without it, an operator can print a password reset link or remove a lost second factor:
+
+```bash
+python -m app.accounts reset-link someone@example.in
+python -m app.accounts disable-mfa someone@example.in
+```
+
 ### What the citation badges mean
 
 "Quote found" means the quotation appears word for word in the cited page. "Check" marks a statement whose date, figure or negation does not match its quotation, or a statement of law that cites only a case document. Neither proves that the quotation supports the statement; an advocate has to read it.

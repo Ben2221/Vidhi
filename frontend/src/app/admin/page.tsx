@@ -69,9 +69,17 @@ function Overview() {
 
 function Team() {
   const [members, setMembers] = useState<Member[]>([]);
-  const [form, setForm] = useState({ email: "", name: "", role: "advocate", password: "" });
+  const me = useMe();
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [policy, setPolicy] = useState<Policy | null>(null);
+  const [form, setForm] = useState({ email: "", role: "advocate" });
+  const [link, setLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => api<Member[]>("/team/members").then(setMembers), []);
+  const load = useCallback(() => {
+    api<Member[]>("/team/members").then(setMembers);
+    api<Invite[]>("/team/invitations").then(setInvites);
+    api<Policy>("/team/policy").then(setPolicy);
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -80,8 +88,9 @@ function Team() {
     e.preventDefault();
     setError(null);
     try {
-      await api("/team/members", { method: "POST", json: { ...form, password: form.password || null } });
-      setForm({ email: "", name: "", role: "advocate", password: "" });
+      const inv = await api<Invite>("/team/invitations", { method: "POST", json: form });
+      setLink(inv.url);
+      setForm({ email: "", role: "advocate" });
       load();
     } catch (err) {
       setError((err as Error).message);
@@ -91,17 +100,32 @@ function Team() {
   return (
     <div className="stack">
       <form className="panel row" onSubmit={add}>
-        <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required style={{ width: 180 }} />
-        <input type="email" placeholder="E-mail" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required style={{ width: 220 }} />
+        <input className="grow" type="email" placeholder="E-mail" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
         <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} style={{ width: 130 }}>
           <option value="advocate">Advocate</option>
           <option value="staff">Staff</option>
           <option value="reviewer">Reviewer</option>
           <option value="admin">Admin</option>
         </select>
-        <input type="password" placeholder="Initial password (new users)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="grow" minLength={10} />
-        <button>Add member</button>
+        <button>Invite</button>
       </form>
+      {link && (
+        <div className="notice">
+          This server does not send e-mail. Give this link to the person you invited, and to nobody else. It works once, for seven days, and is not shown again.
+          <div className="mono" style={{ overflowWrap: "anywhere", marginTop: 6 }}>{link}</div>
+        </div>
+      )}
+      {invites.length > 0 && (
+        <div className="panel">
+          <h3 style={{ marginTop: 0 }}>Waiting for a reply</h3>
+          {invites.map((i) => (
+            <div key={i.id} className="row small">
+              <span className="grow">{i.email} · {i.role} · until {new Date(i.expires_at).toLocaleDateString("en-IN")}</span>
+              <button className="ghost" onClick={() => api(`/team/invitations/${i.id}`, { method: "DELETE" }).then(load)}>Withdraw</button>
+            </div>
+          ))}
+        </div>
+      )}
       {error && <div className="error">{error}</div>}
       <div className="muted small">Owners and admins see every matter. Advocates, staff and reviewers only see matters shared with them.</div>
       <div className="panel" style={{ padding: 0 }}>
@@ -127,9 +151,34 @@ function Team() {
           </tbody>
         </table>
       </div>
+      {policy && (
+        <div className="panel stack">
+          <h3 style={{ margin: 0 }}>Firm settings</h3>
+          {POLICY_TEXT.map(([key, text]) => (
+            <label key={key} style={{ display: "flex", gap: 6, alignItems: "center", margin: 0 }}>
+              <input
+                type="checkbox"
+                checked={policy[key]}
+                disabled={me?.role !== "owner"}
+                style={{ width: "auto" }}
+                onChange={(e) => api<Policy>("/team/policy", { method: "PATCH", json: { [key]: e.target.checked } }).then(setPolicy).catch((x) => setError(x.message))}
+              />
+              {text}
+            </label>
+          ))}
+          {me?.role !== "owner" && <div className="small muted">Only an owner can change these.</div>}
+        </div>
+      )}
     </div>
   );
 }
+
+type Invite = { id: string; email: string; role: string; expires_at: string; url: string | null };
+type Policy = { viewers_can_export: boolean; require_admin_mfa: boolean };
+const POLICY_TEXT: [keyof Policy, string][] = [
+  ["require_admin_mfa", "Owners and admins must use an authenticator app"],
+  ["viewers_can_export", "People with view-only access may export a whole matter"],
+];
 
 function Ingestion() {
   const [docs, setDocs] = useState<Doc[]>([]);

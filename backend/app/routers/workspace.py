@@ -12,7 +12,7 @@ from .. import audit
 from ..ai.drafting import case_review, list_of_dates
 from ..ai.workflows import answer_question, generate_chronology, refresh_conflicts
 from ..db import get_db
-from ..deps import Ctx, get_ctx, load_matter
+from ..deps import Ctx, get_ctx, load_matter, require_approver
 from ..models import AIExecution, Document, MatterEvent, Task
 from ..schemas import (AskIn, CaseReviewIn, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, ListOfDatesIn, TaskIn,
                        TaskOut, TaskPatch)
@@ -85,8 +85,9 @@ def add_event(matter_id: str, body: EventIn, ctx: Ctx = Depends(get_ctx), db: Se
     m = load_matter(db, ctx, matter_id, write=True)
     if body.document_id and not db.scalar(select(Document.id).where(Document.id == body.document_id, Document.matter_id == m.id)):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Document is not part of this matter")
-    e = MatterEvent(tenant_id=ctx.tenant_id, matter_id=m.id, origin="manual", review_status="approved",
-                    reviewed_by=ctx.user_id, **body.model_dump())
+    e = MatterEvent(tenant_id=ctx.tenant_id, matter_id=m.id, origin="manual",
+                    review_status="approved" if ctx.can_approve else "suggested",
+                    reviewed_by=ctx.user_id if ctx.can_approve else None, **body.model_dump())
     db.add(e)
     db.flush()
     refresh_conflicts(db, ctx.tenant_id, m.id)
@@ -101,11 +102,14 @@ def update_event(matter_id: str, event_id: str, body: EventPatch, ctx: Ctx = Dep
     if e is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
     changes = body.model_dump(exclude_unset=True)
+    if "review_status" in changes and changes["review_status"] != e.review_status:
+        require_approver(ctx, "approve or reject events")
     for k, v in changes.items():
         setattr(e, k, v)
     if set(changes) - {"review_status"} and "review_status" not in changes:
-        e.review_status = "approved"  # a lawyer edit counts as review
-    e.reviewed_by = ctx.user_id
+        # A lawyer's edit counts as review; anyone else's needs one.
+        e.review_status = "approved" if ctx.can_approve else "suggested"
+    e.reviewed_by = ctx.user_id if ctx.can_approve else None
     db.flush()
     refresh_conflicts(db, ctx.tenant_id, m.id)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="event.update", resource_type="event",
@@ -164,6 +168,7 @@ def add_task(matter_id: str, body: TaskIn, ctx: Ctx = Depends(get_ctx), db: Sess
     m = load_matter(db, ctx, matter_id, write=True)
     t = Task(tenant_id=ctx.tenant_id, matter_id=m.id, created_by=ctx.user_id, **body.model_dump())
     db.add(t)
+    db.flush()  # assigns the id for the audit record
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="task.create", resource_type="task", resource_id=t.id)
     return t
 
@@ -175,6 +180,8 @@ def update_task(matter_id: str, task_id: str, body: TaskPatch, ctx: Ctx = Depend
     if t is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
     changes = body.model_dump(exclude_unset=True)
+    if "review_status" in changes and changes["review_status"] != t.review_status:
+        require_approver(ctx, "confirm or reject a suggested date")
     if "status" in changes and changes["status"] != t.status:
         t.completed_at = datetime.now(timezone.utc) if changes["status"] == "done" else None
     for k, v in changes.items():

@@ -21,3 +21,26 @@ def test_init_db_is_idempotent():
 
     init_db()
     init_db()
+
+
+def test_downgrade_and_upgrade_keep_rows(register):
+    """Copying a table on SQLite must not cascade to the rows that refer to it."""
+    from alembic import command
+    from sqlalchemy import text
+
+    from app.db import alembic_config, get_engine, init_db
+
+    api = register()
+    assert api.post("/api/matters", json={"title": "Acme v. Zenith"}).status_code == 201
+    engine = get_engine()
+    if engine.dialect.name == "sqlite":
+        with engine.connect() as c:
+            assert c.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1  # on again after the migrations at start-up
+    cfg = alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "a41f0c7d92be")
+    init_db()
+    with engine.connect() as c:
+        for table in ("users", "memberships", "matters", "matter_access"):
+            assert c.execute(text(f"select count(*) from {table}")).scalar() == 1

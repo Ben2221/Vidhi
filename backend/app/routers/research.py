@@ -12,7 +12,7 @@ from .. import audit
 from ..ai.workflows import research_note
 from ..config import get_settings
 from ..db import get_db
-from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_platform_admin
+from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_approver, require_platform_admin
 from ..downloads import content_disposition, safe_filename
 from ..ingestion.extract import FileRejected, validate_file
 from ..ingestion.pipeline import PARSER_VERSION, build_authority_passages
@@ -47,7 +47,7 @@ def research_search(
 
 @router.post("/research/notes")
 def create_note(body: ResearchIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
-    matter = load_matter(db, ctx, body.matter_id) if body.matter_id else None
+    matter = load_matter(db, ctx, body.matter_id, write=True) if body.matter_id else None
     filters = {k: v for k, v in body.model_dump(include={"authority_type", "court", "date_from", "date_to", "as_of"}).items() if v}
     result = research_note(db, ctx, body.question, matter, filters)
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="ai.research_note", resource_type="draft",
@@ -99,15 +99,15 @@ def export_draft_docx(draft_id: str, ctx: Ctx = Depends(get_ctx), db: Session = 
 @router.patch("/drafts/{draft_id}", response_model=DraftOut)
 def update_draft(draft_id: str, body: DraftPatch, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
     d = _load_draft(db, ctx, draft_id, write=True)
-    if body.status == "approved" and ctx.role in ("staff",):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only an advocate, reviewer, admin or owner can approve drafts")
-    changes = body.model_dump(exclude_unset=True)
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None and v != getattr(d, k)}
+    if "status" in changes:
+        require_approver(ctx, "approve a draft or withdraw its approval")
     for k, v in changes.items():
         setattr(d, k, v)
-    if "content" in changes and "status" not in changes:
-        d.status = "draft"  # edited content needs fresh approval
-    if d.status == "approved":
-        d.approved_by = ctx.user_id
+    if changes and body.status != "approved":
+        d.status = "draft"  # any edit needs fresh approval
+    if changes:
+        d.approved_by = ctx.user_id if d.status == "approved" else None
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="draft.update", resource_type="draft",
                  resource_id=d.id, detail={"fields": sorted(changes)})
     return d
