@@ -21,19 +21,17 @@ from ..retrieval import Passage
 from ..versions import exclusion_notice, superseded
 from .dates import sentence_around
 from .provider import LLMResult, ProviderUnavailable
-from .validation import validate_statements
 from .workflows import (
     DISCLAIMER,
     SYSTEM_RULES,
-    _annotate,
     _join,
-    _kinds,
     _matter_line,
     _record,
     _safe,
     _source_view,
     _statement_schema,
     build_pack,
+    check_statements,
     generate,
     sources_md,
     statement_md,
@@ -214,8 +212,7 @@ def case_review(db: Session, ctx: Ctx, matter: Matter, focus: str | None = None)
         out["status"] = "reviewed" if result else "partial"
 
     statements = [s for key, _ in SECTIONS for s in out.get(key, [])]
-    validation = validate_statements(statements, texts, _kinds(by_label))
-    _annotate(statements, by_label)
+    validation = check_statements(statements, texts, by_label)
     ex = _record(db, ctx, matter_id=matter.id, workflow="case_review", prompt_version=CASE_REVIEW_PROMPT_VERSION,
                  query=focus, source_ids=[p.source_id for p in passages], output=out,
                  validation={**validation, "omitted_documents": omitted, "older_versions_excluded": len(older)}, result=result)

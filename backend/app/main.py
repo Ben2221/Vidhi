@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -15,7 +16,7 @@ from . import audit, metrics, ops
 from .config import get_settings
 from .db import init_db
 from .models import AIExecution
-from .routers import admin, auth, compare, diary, documents, jobs, matters, research, workspace
+from .routers import admin, auth, compare, diary, documents, jobs, law, matters, research, workspace
 
 ops.configure_logging()
 
@@ -40,6 +41,9 @@ async def lifespan(_: FastAPI):
         from .ingestion.pipeline import drain_queue
 
         drain_queue()  # resume jobs left queued or interrupted by a previous run
+        from .indexing import refresh
+
+        threading.Thread(target=refresh, name="vidhi-index", daemon=True).start()  # after an upgrade
     yield
 
 
@@ -101,7 +105,7 @@ def create_app() -> FastAPI:
             return PlainTextResponse("Not found", status_code=404)
         return PlainTextResponse(metrics.render(ops.db_gauges()), media_type="text/plain; version=0.0.4")
 
-    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, compare.router, jobs.router, research.router, admin.router):
+    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, compare.router, jobs.router, research.router, law.router, admin.router):
         app.include_router(r, prefix="/api")
     return app
 

@@ -10,9 +10,12 @@ def test_migrations_match_models():
     from app.db import get_engine, init_db
     from app.models import Base
 
+    def known(name, type_, parent):
+        return name != "ix_authority_passages_term_list"  # PostgreSQL only, on an expression
+
     init_db()
     with get_engine().connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
+        diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True, "include_name": known}), Base.metadata)
     assert diff == [], f"Models changed without a migration. Run: alembic revision --autogenerate -m '...'\n{diff}"
 
 

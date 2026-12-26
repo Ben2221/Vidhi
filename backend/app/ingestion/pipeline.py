@@ -20,7 +20,8 @@ from sqlalchemy import delete, or_, select, update
 from .. import audit, metrics
 from ..config import get_settings
 from ..db import bind_tenant, system_session
-from ..models import Document, DocumentPage, utcnow
+from ..indexing import index_document
+from ..models import Document, DocumentPage, DocumentPassage, utcnow
 from ..storage import get_store
 from .classify import classify
 from .extract import PARSER_VERSION, FileRejected
@@ -72,7 +73,8 @@ def _scan(db, doc: Document, data: bytes, now: datetime) -> bool:
         return True
     doc.scan_status, doc.scan_detail = "infected", verdict.signature
     doc.status, doc.error = "quarantined", f"Malware detected ({verdict.signature}). The file was not opened."
-    db.execute(delete(DocumentPage).where(DocumentPage.document_id == doc.id))
+    for derived in (DocumentPage, DocumentPassage):
+        db.execute(delete(derived).where(derived.document_id == doc.id))
     metrics.malware_detections.inc()
     audit.record(db, tenant_id=doc.tenant_id, actor_id=None, action="document.quarantine", resource_type="document",
                  resource_id=doc.id, detail={"matter_id": doc.matter_id, "signature": verdict.signature})
@@ -110,6 +112,7 @@ def process_document(document_id: str, now: datetime | None = None) -> None:
                         low_confidence=p.low_confidence,
                     )
                 )
+            index_document(db, doc, [(p.page_number, p.text) for p in pages])
             full_text = "\n\n".join(p.text for p in pages)
             doc_type, meta = classify(full_text)
             if not doc.doc_type_confirmed:

@@ -61,20 +61,20 @@ Do these first. They are independent, so each can be its own commit.
 | Done: move authority ingestion to the worker, with malware scanning | S12, T4 | M |
 | Done: email reminders for hearings and deadlines | - | M |
 | Done: lock Python dependencies; add linting, dependency scanning and basic browser tests to CI | T5, T6 | S |
-| First lawyer-reviewed evaluation set: about 50 questions from several realistic, permitted files | - | M |
+| Partly done: evaluation set. 52 questions on an invented file exist; a lawyer has not reviewed them, and real, permitted files are still needed | - | M |
 
 **Exit criteria:** every D and S finding rated high or medium is closed with a test, or accepted in writing; the suite passes on PostgreSQL; an advocate has reviewed all deadline rules; the Compose stack has been started and used end to end; the evaluation set runs with the live model.
 
 ## Phase 2: Retrieval and legal research
 
-1. PostgreSQL full-text search for case documents and authorities, replacing in-memory scoring (T3).
-2. Paragraph-level chunks for judgments, sections for statutes, clauses for contracts, with stable references.
-3. Statute, version and provision tables with effective dates and amendment source.
-4. Embeddings in pgvector, combined with keyword results. Keep only if the evaluation set shows better recall.
-5. Reranking and query expansion, on the same condition.
-6. Citation parsing (neutral, SCC, AIR) that resolves to an authority in the corpus or is marked unresolved.
-7. Links between judgments (followed, distinguished, overruled), shown only with a source and verification status.
-8. Judgment summaries, saved conversations and follow-up questions.
+1. Done: search terms are stored with each passage, and an inverted index in PostgreSQL picks candidates from the shared corpus (T3). On 60,000 synthetic passages most searches took 0.2 to 0.4 s, and one made only of very common words 2 s.
+2. Done: judgments are divided by numbered paragraph, Acts by section or rule, and case documents by paragraph or clause, each with a stable reference.
+3. Done: provisions with their own dates in force. A corpus administrator records them and must give the source; "not recorded" is shown as such.
+4. Not built: embeddings in pgvector. They need an embedding provider approved for client documents, and the lawyer-reviewed evaluation set to show that they help.
+5. Built, off by default: query expansion and reranking by the model (`VIDHI_QUERY_EXPANSION`, `VIDHI_RERANK`). Neither has been run against the live model. Legal synonyms, date matching and better stemming are always on; they raised recall at 8 from 0.875 to 0.958 on the synthetic benchmark (`evals/yarn_benchmark.json`). Some of these rules were written after looking at that benchmark's misses, so expect a smaller gain on real files.
+6. Done: neutral, SCC, SCC OnLine, AIR, SCR, SCALE, JT and CriLJ citations are recognised and resolved to the corpus, or marked as not found. A citation in an AI answer that is not in its sources is flagged.
+7. Done: links between judgments are suggested by rule from words such as "overruled", and shown as unchecked until a corpus administrator confirms them.
+8. Done: judgment summaries, comparison of judgments, saved conversations and follow-up questions.
 
 **Needs a decision first:** which practice area and courts to cover, and which sources may be used commercially.
 

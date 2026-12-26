@@ -218,7 +218,21 @@ export type Source = {
   source_url?: string;
   decision_date?: string;
   version?: number;
+  provision_heading?: string;
+  treatment_warning?: TreatmentWarning;
 };
+
+export type TreatmentWarning = { id: string; treatment: string; status: string; text: string; by_id: string; by_title: string };
+
+export type CheckedCitation = {
+  written: string;
+  citation: string;
+  found: boolean;
+  authority: { id: string; title: string; citation: string | null } | null;
+  warning: TreatmentWarning | null;
+};
+
+export type Conversation = { id: string; title: string; created_at: string; updated_at: string };
 
 export type Validation = {
   citations_total: number;

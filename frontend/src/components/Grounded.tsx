@@ -85,6 +85,7 @@ export function Sources({ sources, matterId }: { sources: Source[]; matterId: st
                 <strong>[{s.label}]</strong>
                 {href ? <Link href={href}>{name}</Link> : name}
                 {s.low_confidence && <span className="badge warn">low-confidence text</span>}
+                {s.treatment_warning && <span className="badge warn">{s.treatment_warning.text}</span>}
                 {s.superseded && <span className="badge warn">older version</span>}
                 <span className="muted grow" style={{ textAlign: "right" }}>
                   score {s.score}

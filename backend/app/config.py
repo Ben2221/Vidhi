@@ -100,6 +100,9 @@ class Settings(BaseSettings):
     job_stale_minutes: int = 25  # longer than the slowest single model call, with its retries
 
     retrieval_top_k: int = 8
+    # Extra model calls to widen or reorder search results: "off" or "model". Measure with app.evals.run first.
+    query_expansion: str = "off"
+    rerank: str = "off"
 
     @property
     def platform_admin_emails(self) -> set[str]:

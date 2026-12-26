@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 
 from .. import audit, job_handlers, jobs
 from ..ai.drafting import list_of_dates
-from ..ai.workflows import refresh_conflicts
+from ..ai.workflows import DISCLAIMER, refresh_conflicts
 from ..db import get_db
 from ..deps import Ctx, get_ctx, load_matter, require_approver
-from ..models import AIExecution, Document, MatterEvent, Task
-from ..schemas import (AskIn, CaseReviewIn, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, JobOut, ListOfDatesIn,
+from ..models import AIExecution, Conversation, Document, MatterEvent, Task
+from ..schemas import (AskIn, CaseReviewIn, ConversationIn, ConversationOut, DraftOut, EventIn, EventOut, EventPatch, FeedbackIn, JobOut, ListOfDatesIn,
                        TaskIn, TaskOut, TaskPatch)
 
 router = APIRouter(tags=["workspace"])
@@ -37,6 +37,42 @@ def _run(db: Session, ctx: Ctx, kind: str, handler, matter_id: str, params: dict
 def ask(matter_id: str, body: AskIn, response: Response, background: bool = False, ctx: Ctx = Depends(get_ctx),
         db: Session = Depends(get_db)):
     return _run(db, ctx, "ask", job_handlers.ask, matter_id, body.model_dump(), response, background)
+
+
+@router.get("/matters/{matter_id}/conversations", response_model=list[ConversationOut])
+def list_conversations(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    """The user's own conversations about a matter."""
+    m = load_matter(db, ctx, matter_id)
+    return db.scalars(select(Conversation).where(Conversation.tenant_id == ctx.tenant_id, Conversation.matter_id == m.id,
+                                                 Conversation.user_id == ctx.user_id).order_by(Conversation.updated_at.desc()).limit(100)).all()
+
+
+@router.post("/matters/{matter_id}/conversations", response_model=ConversationOut, status_code=201)
+def start_conversation(matter_id: str, body: ConversationIn, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)
+    c = Conversation(tenant_id=ctx.tenant_id, matter_id=m.id, user_id=ctx.user_id, title=body.title)
+    db.add(c)
+    db.commit()
+    return c
+
+
+@router.get("/matters/{matter_id}/conversations/{conversation_id}")
+def get_conversation(matter_id: str, conversation_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    m = load_matter(db, ctx, matter_id)
+    c = job_handlers.load_conversation(db, ctx, m.id, conversation_id)
+    turns = db.scalars(select(AIExecution).where(AIExecution.conversation_id == c.id).order_by(AIExecution.created_at)).all()
+    return {**ConversationOut.model_validate(c).model_dump(mode="json"), "turns": [
+        {"question": t.query, "asked_at": t.created_at, "feedback": t.review_status, "answer": {
+            "execution_id": t.id, **t.output, "sources": [], "validation": t.validation, "provider": t.provider,
+            "degraded": t.provider == "deterministic", "notice": None, "disclaimer": DISCLAIMER}} for t in turns]}
+
+
+@router.delete("/matters/{matter_id}/conversations/{conversation_id}", status_code=204)
+def delete_conversation(matter_id: str, conversation_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Depends(get_db)):
+    """Removes the conversation. The record of each AI run stays, as for any other run."""
+    m = load_matter(db, ctx, matter_id)
+    db.delete(job_handlers.load_conversation(db, ctx, m.id, conversation_id))
+    db.commit()
 
 
 @router.get("/matters/{matter_id}/ai-executions")

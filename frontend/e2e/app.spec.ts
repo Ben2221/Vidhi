@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
+import { API, PLATFORM_ADMIN, grantPlatformAdmin } from "./env";
 import { pdf } from "./pdf";
 
 const PASSWORD = "browser-test-pass-1";
 let n = 0;
 
-async function register(page: Page, firm = "Rao Chambers") {
-  const email = `owner${Date.now()}${n++}@rao-chambers.in`;
+async function register(page: Page, firm = "Rao Chambers", email = `owner${Date.now()}${n++}@rao-chambers.in`) {
   await page.goto("/login");
   await page.getByRole("button", { name: "New chambers? Create a workspace" }).click();
   const inputs = page.locator("form input");
@@ -52,6 +52,9 @@ test("from upload to a list of dates", async ({ page }) => {
   await page.getByRole("link", { name: "plaint.pdf, page 2" }).first().click();
   await expect(page.locator("mark").first()).toBeVisible();
   await page.goBack();
+  await tab(page, "Ask"); // the conversation was saved
+  await page.locator("#conversation").selectOption({ label: "When were the goods delivered at the Okhla warehouse?" });
+  await expect(page.getByText("quote found").first()).toBeVisible();
 
   await tab(page, "Chronology");
   await page.getByRole("button", { name: "Extract chronology" }).click();
@@ -106,4 +109,45 @@ test("account page: authenticator set-up starts and sessions are listed", async 
   await page.getByLabel("Code shown by the app").fill("000000");
   await page.getByRole("button", { name: "Confirm code" }).click();
   await expect(page.getByText("That code is not right", { exact: false })).toBeVisible();
+});
+
+test("research: sections, citations and a warning about later treatment", async ({ page, request }) => {
+  await register(page, "Corpus team", PLATFORM_ADMIN);
+  grantPlatformAdmin(PLATFORM_ADMIN);
+  const headers = { Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem("vidhi.token"))}` };
+  const source = await (await request.post(`${API}/api/corpus/sources`, { headers, data: { name: "Invented material", terms_review_date: "2026-12-01", commercial_use: "allowed" } })).json();
+  const add = async (fields: Record<string, string>, pages: string[][]) => {
+    const form = new FormData();
+    Object.entries({ source_id: source.id, ...fields }).forEach(([k, v]) => form.append(k, v));
+    form.append("file", new Blob([new Uint8Array(pdf(pages))]), "a.pdf");
+    const r = await fetch(`${API}/api/corpus/authorities`, { method: "POST", headers, body: form });
+    expect(r.status).toBe(201);
+  };
+  await add({ authority_type: "act", title: "Sample Cheques Act", effective_date: "1999-04-01" }, [["1. Short title.- This is the Sample Cheques Act.", "138. Dishonour of cheque.- Where a cheque is returned the drawer is liable."]]);
+  await add({ authority_type: "judgment", title: "Omega v. Sigma", citation: "AIR 1998 SC 456" }, [["1. The notice period for a dishonoured cheque runs from the memo."]]);
+  await add({ authority_type: "judgment", title: "Alpha v. Beta", citation: "2021 INSC 900" }, [["1. The decision in AIR 1998 SC 456 stands overruled on dishonour of a cheque."]]);
+  await expect.poll(async () => (await (await request.get(`${API}/api/research/coverage`, { headers })).json()).total, { timeout: 30_000 }).toBe(3);
+
+  await page.goto("/research");
+  await expect(page.getByText(/Covers 3 documents from Invented material/)).toBeVisible();
+  await page.getByPlaceholder(/interest on delayed payment/).fill("section 138 dishonour of cheque");
+  await page.getByRole("button", { name: "Search passages" }).click();
+  await expect(page.locator(".source").first()).toContainText("s. 138");
+  await expect(page.getByText(/May have been overruled by Alpha v. Beta/).first()).toBeVisible();
+
+  await page.getByText("Check the citations in a text").click();
+  await page.locator("#cite-text").fill("See 2021 INSC 900 and (2010) 9 SCC 999.");
+  await page.getByRole("button", { name: "Check citations" }).click();
+  await expect(page.getByText("in the corpus", { exact: true })).toBeVisible();
+  await expect(page.getByText("not in this corpus - check it yourself")).toBeVisible();
+
+  await page.goto("/admin");
+  await page.locator(".tabs").getByRole("button", { name: "Legal corpus" }).click();
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByText(/to review \(/)).toHaveCount(0);
+  await page.goto("/research");
+  await page.getByPlaceholder(/interest on delayed payment/).fill("AIR 1998 SC 456");
+  await page.getByRole("button", { name: "Search passages" }).click();
+  await page.locator(".source").getByRole("link", { name: "Omega v. Sigma" }).first().click();
+  await expect(page.locator(".error")).toContainText("Overruled by Alpha v. Beta");
 });

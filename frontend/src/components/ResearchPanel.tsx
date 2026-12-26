@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import CitationCheck from "@/components/CitationCheck";
 import { Sources, Statements, ValidationBadge } from "@/components/Grounded";
 import JobStatus from "@/components/JobStatus";
 import { api, runJob, type Job, type Source, type Statement, type Validation } from "@/lib/api";
@@ -22,14 +24,43 @@ type Note = {
 
 type Hit = Source & { authority_type: string; decision_date?: string; effective_date?: string };
 
+type Coverage = { total: number; last_added: string | null; sources: string[]; groups: { type: string; court_or_issuer: string | null; count: number; from: string | null; to: string | null }[] };
+
+/** What the corpus holds, shown before anyone reads meaning into an empty result. */
+function CoverageLine() {
+  const [c, setC] = useState<Coverage | null>(null);
+  useEffect(() => {
+    api<Coverage>("/research/coverage").then(setC).catch(() => undefined);
+  }, []);
+  if (!c) return null;
+  if (!c.total) return <div className="notice">The corpus is empty. A platform administrator adds Acts and judgments under Administration.</div>;
+  return (
+    <details className="muted small">
+      <summary>
+        Covers {c.total} {c.total === 1 ? "document" : "documents"} from {c.sources.join(", ")}
+        {c.last_added && `, last added to on ${new Date(c.last_added).toLocaleDateString("en-IN")}`}. It is not a complete collection of the law.
+      </summary>
+      <ul>
+        {c.groups.map((g, i) => (
+          <li key={i}>
+            {g.court_or_issuer ?? "Issuer not recorded"}: {g.count} {g.type}{g.count === 1 ? "" : "s"}{g.from && `, dated ${g.from} to ${g.to}`}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export default function ResearchPanel({ matterId }: { matterId: string | null }) {
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState({ authority_type: "", court: "", date_from: "", date_to: "", as_of: "" });
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [note, setNote] = useState<Note | null>(null);
-  const [busy, setBusy] = useState<"" | "search" | "note">("");
+  const [busy, setBusy] = useState<"" | "search" | "note" | "compare">("");
   const [job, setJob] = useState<Job | undefined>();
   const [error, setError] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const router = useRouter();
 
   const params = () => {
     const p = new URLSearchParams({ q });
@@ -65,8 +96,22 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
     }
   }
 
+  async function compare() {
+    setBusy("compare");
+    setError(null);
+    try {
+      const r = await runJob<{ draft_id: string }>("/research/compare", { authority_ids: Object.keys(chosen), question: q, matter_id: matterId }, setJob);
+      router.push(`/drafts/${r.draft_id}`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy("");
+    }
+  }
+
+  const picks = Object.keys(chosen).length;
   return (
     <div className="stack">
+      <CoverageLine />
       <form className="panel stack" onSubmit={search}>
         <label>
           Search the curated corpus of Acts and judgments{matterId ? " (research notes also draw on this matter's documents)" : ""}. Exact
@@ -96,8 +141,10 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
           </button>
         </div>
       </form>
-      {busy === "note" && <JobStatus job={job} />}
+      {(busy === "note" || busy === "compare") && <JobStatus job={job} />}
       {error && <div className="error">{error}</div>}
+
+      <CitationCheck />
 
       {note && (
         <div className="panel stack">
@@ -132,7 +179,14 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
 
       {hits && (
         <div className="panel stack">
-          <strong>{hits.length} passages</strong>
+          <div className="row">
+            <strong className="grow">{hits.length} passages</strong>
+            {picks > 0 && (
+              <button className="secondary" disabled={picks < 2 || picks > 4 || !!busy || q.trim().length < 3} onClick={compare}>
+                {picks < 2 ? "Tick another judgment to compare" : picks > 4 ? "Choose at most four" : `Compare ${picks} judgments on this question`}
+              </button>
+            )}
+          </div>
           {hits.length === 0 && <div className="muted">Nothing in the curated corpus matched. The corpus is deliberately limited; absence here is not absence in law.</div>}
           {hits.map((h, i) => (
             <div key={i} className="source">
@@ -145,6 +199,18 @@ export default function ResearchPanel({ matterId }: { matterId: string | null })
                   {h.court_or_issuer} · {h.decision_date ?? h.effective_date ?? "date unknown"} · {h.locator} · v{h.version}
                 </span>
                 <span className="badge">{h.authority_type}</span>
+                {h.treatment_warning && (
+                  <span className={`badge ${h.treatment_warning.status === "verified" ? "bad" : "warn"}`}>{h.treatment_warning.text}</span>
+                )}
+                {h.authority_type === "judgment" && (
+                  <label style={{ display: "flex", gap: 4, alignItems: "center", margin: 0 }}>
+                    <input type="checkbox" style={{ width: "auto" }} checked={!!chosen[h.authority_id!]} onChange={(e) => {
+                      const { [h.authority_id!]: _, ...rest } = chosen;
+                      setChosen(e.target.checked ? { ...rest, [h.authority_id!]: h.title! } : rest);
+                    }} />
+                    compare
+                  </label>
+                )}
                 {h.superseded && <span className="badge warn">replaced by a later version</span>}
               </div>
               <div className="text">{h.text}</div>

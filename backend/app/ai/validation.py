@@ -107,11 +107,17 @@ def statement_checks(text: str, quotes: list[str], *, polarity: bool = True) -> 
 
 
 def validate_statements(statements: list[dict[str, Any]], pack: dict[str, str],
-                        kinds: dict[str, str] | None = None) -> dict[str, Any]:
+                        kinds: dict[str, str] | None = None, known_citations: str = "",
+                        warnings: dict[str, str] | None = None) -> dict[str, Any]:
     """Mutates statements in place: `verified` on citations, `supported` and `checks` on statements.
 
     `kinds` maps each source label to "document" or "authority"; law must rest on an authority.
+    A case citation in a statement must appear in the supplied sources or in `known_citations`; the model
+    may not add one from memory. `warnings` maps a source label to a reason for care, such as "overruled".
     """
+    from ..citations import find, key
+
+    supplied = {key(f.normal) for t in [*pack.values(), known_citations] for f in find(t)}
     total_cites = verified = unknown_ids = unsupported = to_check = 0
     for st in statements:
         kind = st.get("kind")
@@ -140,6 +146,10 @@ def validate_statements(statements: list[dict[str, Any]], pack: dict[str, str],
             st["checks"].append("A conflict needs both passages, but only one was quoted")
         if kind == "law" and quotes and not authority:
             st["checks"].insert(0, "Cites a case document, not a legal authority")
+        if invented := [f.text for f in find(st.get("text", "")) if key(f.normal) not in supplied]:
+            st["checks"].insert(0, f"Names a citation that is not in the sources: {', '.join(dict.fromkeys(invented))}")
+        cited = [warnings[c["source_id"]] for c in st.get("citations") or [] if warnings and c.get("source_id") in warnings]
+        st["checks"] += dict.fromkeys(cited)
         if needs and not supported:
             unsupported += 1
         elif st["checks"]:

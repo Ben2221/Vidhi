@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import CourtHolidays from "@/components/CourtHolidays";
 import { useMe } from "@/components/Shell";
+import TreatmentReview from "@/components/TreatmentReview";
 import { api, type Doc } from "@/lib/api";
 
 type Member = { user_id: string; email: string; name: string; role: string; status: string };
@@ -331,6 +332,7 @@ function Corpus({ canEdit }: { canEdit: boolean }) {
         ingestion is blocked until terms are reviewed. Obtain advice from qualified counsel on source rights.
       </div>
       {msg && <div className="notice">{msg}</div>}
+      {canEdit && <TreatmentReview />}
       {pending.length > 0 && (
         <div className="panel">
           <div className="row"><h3 className="grow" style={{ margin: 0 }}>Not searchable yet</h3><button className="ghost" onClick={load}>Refresh</button></div>

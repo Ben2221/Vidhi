@@ -8,16 +8,18 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from .. import audit, job_handlers, jobs
+from .. import audit, citations, job_handlers, jobs
+from ..ai.judgments import stored_summary, summary_view
 from ..config import get_settings
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, get_ctx, load_matter, require_approver, require_platform_admin
 from ..downloads import content_disposition, safe_filename
 from ..ingestion.extract import FileRejected, validate_file
-from ..models import AuthorityPassage, Draft, LegalAuthority, LegalSource
+from ..models import AuthorityCitation, AuthorityPassage, Draft, LegalAuthority, LegalSource, Provision
 from ..retrieval import search_authorities
 from ..schemas import AuthorityOut, DraftOut, DraftPatch, JobOut, ResearchIn, SourceIn, SourceOut
 from ..storage import corpus_key, get_store, sha256_hex
+from .law import provision_view
 
 router = APIRouter(tags=["research"])
 
@@ -165,7 +167,11 @@ def get_authority(authority_id: str, ctx: Ctx = Depends(get_ctx), db: Session = 
     a = db.get(LegalAuthority, authority_id)
     if a is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Authority not found")
-    passages = db.scalars(select(AuthorityPassage).where(AuthorityPassage.authority_id == a.id).order_by(AuthorityPassage.page_number)).all()
+    passages = db.scalars(select(AuthorityPassage).where(AuthorityPassage.authority_id == a.id).order_by(AuthorityPassage.seq, AuthorityPassage.page_number)).all()
+    cites = db.scalars(select(AuthorityCitation).where(AuthorityCitation.authority_id == a.id)).all()
+    known = citations.resolve(db, [c.cited_key for c in cites])
+    treatments = citations.treatments_of(db, [a.id]).get(a.id, [])
+    summary = stored_summary(db, a)
     source = db.get(LegalSource, a.source_id)
     versions = db.scalars(
         select(LegalAuthority).where(or_(LegalAuthority.id == a.supersedes_id, LegalAuthority.supersedes_id == a.id))
@@ -174,6 +180,11 @@ def get_authority(authority_id: str, ctx: Ctx = Depends(get_ctx), db: Session = 
         "authority": AuthorityOut.model_validate(a).model_dump(mode="json"),
         "source": {"name": source.name, "attribution": source.attribution, "canonical_url": source.canonical_url} if source else None,
         "related_versions": [AuthorityOut.model_validate(v).model_dump(mode="json") for v in versions],
+        "provisions": [provision_view(p) for p in db.scalars(select(Provision).where(Provision.authority_id == a.id).order_by(Provision.seq))],
+        "cites": [{"citation": c.citation, "locator": c.locator, "authority_id": known[c.cited_key].id if c.cited_key in known else None,
+                   "title": known[c.cited_key].title if c.cited_key in known else None} for c in cites],
+        "treatments": treatments, "treatment_warning": {**w, "text": citations.describe(w)} if (w := citations.warning(treatments)) else None,
+        "summary": summary_view(summary) if summary else None,
         "passages": [{"id": p.id, "locator": p.locator, "page_number": p.page_number, "text": p.text} for p in passages],
     }
 

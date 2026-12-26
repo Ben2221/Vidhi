@@ -16,10 +16,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from .. import usage
+from .. import citations, usage
 from ..deps import Ctx
 from ..labels import place
-from ..models import AIExecution, Document, DocumentPage, Draft, Matter, MatterEvent
+from ..models import AIExecution, Conversation, Document, DocumentPage, Draft, Matter, MatterEvent, utcnow
 from ..retrieval import MIN_COVERAGE, Passage, search_authorities, search_matter
 from ..versions import exclusion_notice, superseded
 from . import dates
@@ -126,7 +126,7 @@ RESEARCH_SCHEMA = {
 # --- helpers ---------------------------------------------------------------------------
 
 
-_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus)\b)", re.IGNORECASE)
+_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus|earlier|template|facts)\b)", re.IGNORECASE)
 
 
 def _safe(text: str) -> str:
@@ -177,16 +177,18 @@ def _source_view(label: str, p: Passage) -> dict[str, Any]:
     return {"label": label, "source_id": p.source_id, "score": p.score, "text": p.text, **p.meta}
 
 
-def _annotate(statements: list[dict], by_label: dict[str, Passage]) -> None:
+def check_statements(statements: list[dict], texts: dict[str, str], by_label: dict[str, Passage]) -> dict[str, Any]:
+    """Validate every statement in place, add where each citation points, and return the totals."""
+    kinds = {lbl: p.meta.get("kind", "") for lbl, p in by_label.items()}
+    known = "; ".join({p.meta["citation"] for p in by_label.values() if p.meta.get("citation")})
+    warnings = {lbl: citations.describe(p.meta["treatment_warning"]) for lbl, p in by_label.items() if p.meta.get("treatment_warning")}
+    validation = validate_statements(statements, texts, kinds, known, warnings)
     for st in statements:
         for c in st.get("citations", []):
             p = by_label.get(c.get("source_id", ""))
             if p is not None:
                 c.update({k: v for k, v in p.meta.items() if k in ("document_id", "filename", "page_number", "authority_id", "citation", "title", "locator", "source_url", "version", "superseded")})
-
-
-def _kinds(by_label: dict[str, Passage]) -> dict[str, str]:
-    return {lbl: p.meta.get("kind", "") for lbl, p in by_label.items()}
+    return validation
 
 
 def _join(*notices: str | None) -> str | None:
@@ -234,14 +236,37 @@ def _record(db: Session, ctx: Ctx, *, matter_id: str | None, workflow: str, prom
 
 # --- Matter Q&A ------------------------------------------------------------------------
 
-QA_PROMPT_VERSION = "matter_qa/2"
+QA_PROMPT_VERSION = "matter_qa/3"
+EARLIER_TURNS = 4
+
+
+def _earlier_turns(db: Session, conversation: Conversation) -> list[AIExecution]:
+    rows = db.scalars(select(AIExecution).where(AIExecution.conversation_id == conversation.id).order_by(AIExecution.created_at.desc())
+                      .limit(EARLIER_TURNS)).all()
+    return list(reversed(rows))
+
+
+def _earlier_xml(turns: list[AIExecution]) -> str:
+    """Earlier questions and answers, so that "it" and "that notice" can be understood. They are not evidence."""
+    if not turns:
+        return ""
+    lines = []
+    for t in turns:
+        said = " ".join(s.get("text", "") for s in t.output.get("statements", []) if s.get("supported") is not False)
+        lines.append(f"Advocate asked: {t.query}\nYou answered: {said[:1500] or 'not found in the documents'}")
+    return ("Earlier in this conversation, only to understand what the question refers to. Do not cite it or rely on it as evidence.\n"
+            f"<earlier>\n{_safe(chr(10).join(lines))}\n</earlier>\n\n")
 
 
 def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, document_ids: list[str] | None = None,
-                    include_older_versions: bool = False) -> dict:
-    k = get_settings().retrieval_top_k
-    passages = search_matter(db, ctx.tenant_id, matter.id, question, k=k, document_ids=document_ids,
-                             include_older_versions=include_older_versions)
+                    include_older_versions: bool = False, conversation: Conversation | None = None) -> dict:
+    from .search_help import find
+
+    turns = _earlier_turns(db, conversation) if conversation else []
+    passages = find(db, ctx, matter.id, question,
+                    lambda q, n: search_matter(db, ctx.tenant_id, matter.id, q, k=n, document_ids=document_ids,
+                                               include_older_versions=include_older_versions),
+                    get_settings().retrieval_top_k, earlier=turns[-1].query if turns else None)
     older = {} if document_ids or include_older_versions else superseded(db, ctx.tenant_id, matter.id)
     sources_xml, texts, by_label = build_pack(passages)
     source_ids = [p.source_id for p in passages]
@@ -260,7 +285,7 @@ def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, docume
     else:
         user = (
             f"{_matter_line(matter)}\n\n"
-            f"{sources_xml}\n\nQuestion from the advocate:\n<question>{_safe(question)}</question>"
+            f"{sources_xml}\n\n{_earlier_xml(turns)}Question from the advocate:\n<question>{_safe(question)}</question>"
         )
         try:
             result = generate(db, ctx, "matter_qa", matter.id, system=SYSTEM_RULES, user=user, schema=QA_SCHEMA)
@@ -286,11 +311,12 @@ def answer_question(db: Session, ctx: Ctx, matter: Matter, question: str, docume
             if not relevant:
                 output["status"] = "insufficient_evidence"
         statements = output["statements"] + output["conflicts"]
-        validation = validate_statements(statements, texts, _kinds(by_label))
-        _annotate(statements, by_label)
+        validation = check_statements(statements, texts, by_label)
 
     ex = _record(db, ctx, matter_id=matter.id, workflow="matter_qa", prompt_version=QA_PROMPT_VERSION,
                  query=question, source_ids=source_ids, output=output, validation=validation, result=result)
+    if conversation:
+        ex.conversation_id, conversation.updated_at = conversation.id, utcnow()
     db.commit()
     return {
         "execution_id": ex.id,
@@ -548,7 +574,9 @@ def _render_markdown(question: str, out: dict, by_label: dict[str, Passage]) -> 
 
 
 def research_note(db: Session, ctx: Ctx, question: str, matter: Matter | None, filters: dict[str, Any]) -> dict:
-    authorities = search_authorities(db, question, k=10, **filters)
+    from .search_help import find
+
+    authorities = find(db, ctx, matter.id if matter else None, question, lambda q, n: search_authorities(db, q, k=n, **filters), 10)
     matter_hits = search_matter(db, ctx.tenant_id, matter.id, question, k=4) if matter else []
     older = superseded(db, ctx.tenant_id, matter.id) if matter else {}
     passages = authorities + matter_hits
@@ -583,8 +611,7 @@ def research_note(db: Session, ctx: Ctx, question: str, matter: Matter | None, f
                 "gaps": ["Generated analysis unavailable; review passages directly."],
             }
     all_statements = [s for i in out.get("issues", []) for s in i.get("statements", [])] + out.get("contrary_or_limiting", [])
-    validation = validate_statements(all_statements, texts, _kinds(by_label))
-    _annotate(all_statements, by_label)
+    validation = check_statements(all_statements, texts, by_label)
     notice = _join(notice, exclusion_notice(older))
     ex = _record(db, ctx, matter_id=matter.id if matter else None, workflow="research_note", prompt_version=RESEARCH_PROMPT_VERSION,
                  query=question, source_ids=[p.source_id for p in passages], output=out, validation=validation, result=result)

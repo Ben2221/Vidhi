@@ -42,7 +42,11 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Malware scanning (ClamAV) before parsing; infected uploads quarantined and blocked from download; scanner outages hold documents in the queue; retries back off exponentially | Done |
 | Operations: login throttling shared across instances through Redis (keys hashed; fails open if Redis is down), `/health` and `/ready` (database, schema version, object storage, Redis), Prometheus `/metrics` behind a token, JSON access logs with route templates only, security headers | Done |
 | Operations: Alembic migrations, S3/MinIO storage with server-side encryption, Docker Compose stack, Postgres CI | Done |
-| Hybrid (vector) retrieval, SSO, client portal, court-status feeds, drafting templates | Not built yet (later roadmap phases) |
+| Citations: recognised in any pasted text and looked up in the corpus; AI statements that name a citation missing from their sources are flagged | Done |
+| Judgments: paragraph references, AI summary with checked quotations, comparison of two to four, later treatment (suggested by rule, confirmed by a corpus administrator) | Done |
+| Statutes: one entry per section or rule, with dates in force where recorded | Done |
+| Saved conversations about a matter, private to the person who asked, with follow-up questions | Done |
+| Vector retrieval, SSO, client portal, court-status feeds, drafting templates | Not built yet (later roadmap phases) |
 
 ## Architecture
 
@@ -57,9 +61,13 @@ backend/   FastAPI modular monolith
     platform_admin.py   command to confirm or revoke platform admins
     storage.py          content-addressed immutable object store (local FS; swap for S3)
     ingestion/          validation -> extraction/OCR -> classification -> page rows
-    retrieval.py        BM25 lexical retrieval over page passages and authority passages
+    chunks.py           divides text into numbered paragraphs, clauses and sections
+    indexing.py         builds the search index; rebuilds it in the background after an upgrade
+    retrieval.py        keyword retrieval (BM25) with legal synonyms and date matching
+    citations.py        recognises and resolves case citations; how judgments treat each other
     ai/provider.py      model-provider abstraction (Anthropic Claude, or offline)
     ai/workflows.py     matter Q&A, chronology, research note: fixed, auditable workflows
+    ai/judgments.py     judgment summaries and comparisons
     ai/validation.py    deterministic citation verification
     routers/            HTTP API under /api
     jobs.py             background jobs: start, cancel, resume after a crash; access checked again at run time
@@ -74,7 +82,7 @@ Design choices, following the roadmap:
 - **No autonomous agents.** Each AI feature is a single structured-output call with a fixed JSON schema, followed by deterministic validation. Every run is stored in `ai_executions`: provider, model, prompt version, retrieved source IDs, output, validation result and lawyer feedback.
 - **Documents are untrusted input.** Source text goes inside delimiters that it cannot close. The system prompt tells the model to treat it as evidence only. Retrieval only ever sees the authorized matter, so a prompt injection cannot reach other matters' data.
 - **Graceful degradation.** If the AI provider is unavailable or not configured, Q&A returns the most relevant passages, chronology falls back to rule-based date extraction, and research returns ranked passages. Each of these responses says so.
-- **Derived indexes.** The lexical index is computed from `document_pages` and `authority_passages`, so it can be replaced with PostgreSQL FTS or pgvector hybrid search without schema changes.
+- **Derived indexes.** The search index is computed from the stored pages and can be rebuilt at any time (`indexing.py`).
 - **Source rights first.** You can't ingest an authority until its source has a terms-review date and commercial use isn't marked restricted. Superseded versions stay available, and search can include them.
 
 ## Running locally
@@ -251,6 +259,8 @@ Each run builds a throw-away workspace, ingests the benchmark documents through 
 
 The run exits non-zero when a gate fails, and CI runs the offline gates. [backend/evals/sample_benchmark.json](backend/evals/sample_benchmark.json) is a fictional example of the format. Replace it with a set written and reviewed by practising lawyers (roadmap section 9), and re-run it after every model, prompt, parser or index change.
 
+A second set, `evals/yarn_benchmark.json`, has 52 questions on an invented supply dispute. The developers wrote it to compare search methods; no lawyer has reviewed it.
+
 In offline mode, a passage counts as evidence only if it contains enough of the question's distinctive terms (`MIN_COVERAGE` in `retrieval.py`). This lets offline mode say "not found" instead of returning loosely related text. The threshold was tuned on the sample set; re-tune it on the real one.
 
 ## Operations
@@ -275,5 +285,5 @@ Metric labels and log lines carry route templates (`/api/matters/{matter_id}`), 
 - Case review reads up to about 100k tokens of case file per run. Larger matters are reviewed in part, and the skipped documents are named in the result. Splitting reviews across very large files is future work.
 - With more than one API instance, set `VIDHI_REDIS_URL` so login throttling is shared; without it each instance counts on its own. Set `FORWARDED_ALLOW_IPS` to the load balancer's address so the per-IP limit sees real client addresses rather than the balancer's. If Redis is unreachable, throttling fails open and `vidhi_ratelimit_backend_errors_total` rises: alert on it. Account-level throttling can also be used to lock a known user out for 15 minutes, so watch for that in audit logs (`auth.login` with outcome `throttled`).
 - Build the lawyer-reviewed benchmark (section 9 of the roadmap) and run it after every model, prompt, parser or index change.
-- Add hybrid retrieval (PostgreSQL FTS + pgvector) once the benchmark shows lexical recall falling short.
+- Add embeddings only if the lawyer-reviewed benchmark shows keyword recall falling short, and only with a provider approved for client documents.
 - Get legal review of every source in the registry, along with DPDP Act obligations and provider data-handling terms.

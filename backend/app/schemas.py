@@ -223,6 +223,7 @@ class PageOut(ORM):
 # --- AI ---
 class AskIn(BaseModel):
     question: str = Field(min_length=3, max_length=4000)
+    conversation_id: str | None = None  # continue a saved conversation
     document_ids: list[str] | None = None
     include_older_versions: bool = False
 
@@ -415,6 +416,48 @@ class ResearchIn(BaseModel):
     date_from: str | None = None
     date_to: str | None = None
     as_of: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class CitationCheckIn(BaseModel):
+    text: str = Field(min_length=3, max_length=500_000)
+
+
+class CompareJudgmentsIn(BaseModel):
+    authority_ids: list[str] = Field(min_length=2, max_length=4)
+    question: str = Field(min_length=3, max_length=4000)
+    matter_id: str | None = None
+
+
+Treatment = Literal["overruled", "reversed", "doubted", "distinguished", "affirmed", "followed"]
+
+
+class TreatmentIn(BaseModel):
+    citation: str = Field(min_length=5, max_length=300)
+    treatment: Treatment
+    quote: str = Field(min_length=8, max_length=1500)
+
+
+class TreatmentPatch(BaseModel):
+    status: Literal["verified", "rejected", "suggested"]
+    treatment: Treatment | None = None
+
+
+class ProvisionPatch(BaseModel):
+    effective_from: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    effective_to: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    amendment_note: str | None = Field(default=None, max_length=2000)
+    amendment_source: str | None = Field(default=None, max_length=800)
+
+
+class ConversationIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class ConversationOut(ORM):
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
 
 
 class DraftOut(ORM):

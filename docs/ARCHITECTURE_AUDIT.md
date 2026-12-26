@@ -179,7 +179,7 @@ The `origin` field on tasks already separates manually entered dates from extrac
 |---|---|---|
 | T1 | Fixed. **AI work runs inside the HTTP request.** Chronology calls the model in sequence for each part of each document. | Large files will hit proxy timeouts, and progress cannot be shown or cancelled. |
 | T2 | Fixed. **Chronology holds a database transaction open during model calls.** It deletes old suggestions first and commits at the end. | On SQLite this blocks other writers; on PostgreSQL it holds row locks and a connection. By reading. |
-| T3 | **Search loads and scores every passage on each request.** Scoring alone took 0.45 s for 500 passages and 2.3 s for 3,000 on the audit machine. | Acceptable for one matter, not for a legal corpus shared by all firms. |
+| T3 | Fixed. **Search loads and scores every passage on each request.** Scoring alone took 0.45 s for 500 passages and 2.3 s for 3,000 on the audit machine. | Acceptable for one matter, not for a legal corpus shared by all firms. |
 | T4 | Fixed. **Upload handlers block the event loop.** `upload` and `add_authority` are `async` but do synchronous database, storage and parsing work. | One large file delays every other request on that instance. By reading. |
 | T5 | Fixed. **Python dependencies are not locked.** Only minimum versions are given; Compose uses `latest` MinIO images, which have since been removed from Docker Hub; Compose now uses a volume. | Builds are not repeatable. |
 | T6 | Fixed. **No linting, frontend tests or dependency scanning in CI.** | Regressions in the interface go unnoticed. |

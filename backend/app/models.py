@@ -183,6 +183,7 @@ class Document(TimestampMixin, Base):
     scan_status: Mapped[str] = mapped_column(String(12), default="pending")  # pending|clean|infected|skipped
     scan_detail: Mapped[str | None] = mapped_column(String(200))  # signature name when infected
     scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    index_version: Mapped[int] = mapped_column(Integer, default=0)  # indexing.INDEX_VERSION its passages were built with
 
 
 class DocumentPage(Base):
@@ -197,6 +198,22 @@ class DocumentPage(Base):
     extraction_method: Mapped[str] = mapped_column(String(20))  # text | ocr | none
     confidence: Mapped[float] = mapped_column(Float, default=1.0)
     low_confidence: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class DocumentPassage(Base):
+    """Search index, derived from document_pages: whole paragraphs with their search terms."""
+
+    __tablename__ = "document_passages"
+    __table_args__ = (UniqueConstraint("document_id", "page_number", "seq"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    page_number: Mapped[int] = mapped_column(Integer)
+    seq: Mapped[int] = mapped_column(Integer)
+    locator: Mapped[str | None] = mapped_column(String(60))  # "para 12"
+    text: Mapped[str] = mapped_column(Text)
+    terms: Mapped[str] = mapped_column(Text)  # stemmed words separated by spaces
 
 
 # --- Chronology, tasks ------------------------------------------------------------------
@@ -265,12 +282,25 @@ class CourtHoliday(TimestampMixin, Base):
 # --- AI outputs & drafts ----------------------------------------------------------------
 
 
+class Conversation(TimestampMixin, Base):
+    """A series of questions about one matter. Private to the person who asked them."""
+
+    __tablename__ = "conversations"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AIExecution(TimestampMixin, Base):
     __tablename__ = "ai_executions"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(String(32))
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id", ondelete="SET NULL"), index=True)
     workflow: Mapped[str] = mapped_column(String(40))  # matter_qa | chronology | research_note
     provider: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(80))
@@ -390,6 +420,74 @@ class LegalAuthority(TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
     scan_status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | clean | infected | skipped
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    index_version: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Provision(Base):
+    """One section of an Act, or one rule under an Order, in one version of the Act."""
+
+    __tablename__ = "provisions"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    authority_id: Mapped[str] = mapped_column(ForeignKey("legal_authorities.id", ondelete="CASCADE"), index=True)
+    number: Mapped[str] = mapped_column(String(40), index=True)  # "138", "Order VII Rule 11"
+    heading: Mapped[str] = mapped_column(String(300))
+    page_number: Mapped[int] = mapped_column(Integer)
+    seq: Mapped[int] = mapped_column(Integer)
+    # Recorded by a corpus administrator, always with the source. Empty means "not recorded", never "in force".
+    effective_from: Mapped[str | None] = mapped_column(String(10))
+    effective_to: Mapped[str | None] = mapped_column(String(10))
+    amendment_note: Mapped[str | None] = mapped_column(Text)
+    amendment_source: Mapped[str | None] = mapped_column(String(800))
+
+
+class AuthorityName(Base):
+    """Every citation an authority is known by, in comparable form (citations.key)."""
+
+    __tablename__ = "authority_names"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    authority_id: Mapped[str] = mapped_column(ForeignKey("legal_authorities.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(120), index=True)
+    citation: Mapped[str] = mapped_column(String(300))
+
+
+class AuthorityCitation(Base):
+    """A citation found in the text of an authority."""
+
+    __tablename__ = "authority_citations"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    authority_id: Mapped[str] = mapped_column(ForeignKey("legal_authorities.id", ondelete="CASCADE"), index=True)
+    cited_key: Mapped[str] = mapped_column(String(120), index=True)
+    citation: Mapped[str] = mapped_column(String(300))
+    locator: Mapped[str] = mapped_column(String(60))
+
+
+class AuthorityTreatment(TimestampMixin, Base):
+    """How one judgment treats another. Found by rule as a suggestion; only a person can mark it verified."""
+
+    __tablename__ = "authority_treatments"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    authority_id: Mapped[str] = mapped_column(ForeignKey("legal_authorities.id", ondelete="CASCADE"), index=True)
+    cited_key: Mapped[str] = mapped_column(String(120), index=True)
+    citation: Mapped[str] = mapped_column(String(300))
+    treatment: Mapped[str] = mapped_column(String(20))
+    quote: Mapped[str] = mapped_column(Text)
+    locator: Mapped[str] = mapped_column(String(60))
+    status: Mapped[str] = mapped_column(String(12), default="suggested")  # suggested | verified | rejected
+    reviewed_by: Mapped[str | None] = mapped_column(String(32))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthoritySummary(TimestampMixin, Base):
+    """AI summary of a judgment. Made only from the public text, so all firms share it."""
+
+    __tablename__ = "authority_summaries"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    authority_id: Mapped[str] = mapped_column(ForeignKey("legal_authorities.id", ondelete="CASCADE"), unique=True)
+    model: Mapped[str] = mapped_column(String(80))
+    prompt_version: Mapped[str] = mapped_column(String(40))
+    index_version: Mapped[int] = mapped_column(Integer)
+    output: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    validation: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
 
 class AuthorityPassage(Base):
@@ -397,8 +495,12 @@ class AuthorityPassage(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     authority_id: Mapped[str] = mapped_column(ForeignKey("legal_authorities.id", ondelete="CASCADE"), index=True)
     page_number: Mapped[int] = mapped_column(Integer)
-    locator: Mapped[str] = mapped_column(String(60))  # e.g. "p.3 ¶12"
+    locator: Mapped[str] = mapped_column(String(60))  # e.g. "p.3 ¶12" or "s. 138"
     text: Mapped[str] = mapped_column(Text)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    provision_id: Mapped[str | None] = mapped_column(ForeignKey("provisions.id", ondelete="CASCADE"), index=True)
+    terms: Mapped[str] = mapped_column(Text, default="")
+    term_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 # --- Audit -----------------------------------------------------------------------------

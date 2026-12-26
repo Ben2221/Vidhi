@@ -23,7 +23,9 @@ jobs:
       - run: pip install ruff==0.17.8 && ruff check app tests migrations
       - run: pytest -q
       - name: Retrieval and citation benchmark (offline gates)
-        run: python -m app.evals.run evals/sample_benchmark.json --out eval-report.json
+        run: |
+          python -m app.evals.run evals/sample_benchmark.json --out eval-report.json
+          python -m app.evals.run evals/yarn_benchmark.json --out eval-report-yarn.json
 
   backend-postgres:
     runs-on: ubuntu-latest

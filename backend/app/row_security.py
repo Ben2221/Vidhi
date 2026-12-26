@@ -21,7 +21,7 @@ from sqlalchemy import text
 from .db import get_engine
 
 # Tables that hold a firm's data. A test checks that every model with a tenant_id is listed here or below.
-SCOPED = ["matters", "matter_access", "documents", "document_pages", "matter_events", "tasks", "court_holidays",
+SCOPED = ["matters", "matter_access", "documents", "document_pages", "document_passages", "conversations", "matter_events", "tasks", "court_holidays",
           "ai_executions", "ai_usage", "jobs", "drafts"]
 UNSCOPED = ["memberships", "user_sessions", "invitations", "audit_events"]  # audit_events has its own policy
 
