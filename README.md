@@ -51,6 +51,8 @@ Every factual statement points to an uploaded document and page. Every legal pro
 | Clients and enquiries: intake form, review of what the client said, conflict check by name, intake report, conversion to a matter; parties, notes, activity, responsible person and assigned tasks | Done |
 | Court orders: records linked to hearings and tasks, directions read from an order as suggested tasks | Done |
 | Court data source: compares the diary with a file of listings, suggests changes and notifies the people on the matter | Built; off by default, and no real court source is connected |
+| Assistant: a request becomes a plan of existing workflows that the user can change; it stops for an advocate's review before a document is written; each step shows its sources, model and tokens | Done |
+| Second reading of a draft: rules plus a model that may raise doubts but cannot approve | Done (not yet measured with a live model) |
 | Vector retrieval, SSO, client portal, live court-status feed | Not built yet |
 
 ## Architecture
@@ -78,6 +80,9 @@ backend/   FastAPI modular monolith
     drafts.py           versions, checks before approval, clean copy
     ai/documents.py     documents written from templates
     ai/evidence.py      facts, evidence links, matrix, statement comparison
+    plans.py            plans of several workflows, with a pause for review; built on the job table
+    ai/routing.py       proposes which workflows a request needs
+    ai/verification.py  second reading of a draft: raises doubts, never certifies
     courtwatch.py       compares the diary with a permitted court data source; notifications
     ai/directions.py    what a court order directs, by whom and by when
     ai/judgments.py     judgment summaries and comparisons
@@ -92,7 +97,7 @@ backend/   FastAPI modular monolith
 
 Design choices, following the roadmap:
 
-- **No autonomous agents.** Each AI feature is a single structured-output call with a fixed JSON schema, followed by deterministic validation. Every run is stored in `ai_executions`: provider, model, prompt version, retrieved source IDs, output, validation result and lawyer feedback.
+- **No autonomous agents.** A plan runs only workflows from a fixed list, after a person starts it. Each AI feature is a single structured-output call with a fixed JSON schema, followed by deterministic validation. Every run is stored in `ai_executions`: provider, model, prompt version, retrieved source IDs, output, validation result and lawyer feedback.
 - **Documents are untrusted input.** Source text goes inside delimiters that it cannot close. The system prompt tells the model to treat it as evidence only. Retrieval only ever sees the authorized matter, so a prompt injection cannot reach other matters' data.
 - **Graceful degradation.** If the AI provider is unavailable or not configured, Q&A returns the most relevant passages, chronology falls back to rule-based date extraction, and research returns ranked passages. Each of these responses says so.
 - **Derived indexes.** The search index is computed from the stored pages and can be rebuilt at any time (`indexing.py`).

@@ -56,7 +56,7 @@ def check(db: Session, tenant_id: str, user_id: str) -> None:
 def record(db: Session, tenant_id: str, user_id: str, matter_id: str | None, workflow: str, result: LLMResult | None,
            failure: ProviderUnavailable | None = None) -> None:
     usage = result.usage if result else (failure.usage if failure else {})
-    db.add(AIUsage(tenant_id=tenant_id, user_id=user_id, matter_id=matter_id, workflow=workflow,
+    db.add(AIUsage(tenant_id=tenant_id, user_id=user_id, matter_id=matter_id, workflow=workflow, job_id=db.info.get("job_id"),
                    provider=result.provider if result else (failure.provider or "unknown"),
                    model=result.model if result else (failure.model or "unknown"),
                    input_tokens=int(usage.get("input_tokens") or 0), output_tokens=int(usage.get("output_tokens") or 0),

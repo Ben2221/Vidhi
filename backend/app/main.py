@@ -16,7 +16,7 @@ from . import audit, metrics, ops
 from .config import get_settings
 from .db import init_db
 from .models import AIExecution
-from .routers import admin, auth, compare, court, diary, documents, drafting, evidence, intake, jobs, law, matters, research, workspace
+from .routers import admin, auth, compare, court, diary, documents, drafting, evidence, intake, jobs, law, matters, plans, research, workspace
 
 ops.configure_logging()
 
@@ -42,6 +42,9 @@ async def lifespan(_: FastAPI):
 
         drain_queue()  # resume jobs left queued or interrupted by a previous run
         from .indexing import refresh
+        from .plans import sweep
+
+        sweep()
 
         threading.Thread(target=refresh, name="vidhi-index", daemon=True).start()  # after an upgrade
     yield
@@ -105,7 +108,7 @@ def create_app() -> FastAPI:
             return PlainTextResponse("Not found", status_code=404)
         return PlainTextResponse(metrics.render(ops.db_gauges()), media_type="text/plain; version=0.0.4")
 
-    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, compare.router, court.router, drafting.router, evidence.router, intake.router, jobs.router, research.router, law.router, admin.router):
+    for r in (auth.router, matters.router, documents.router, workspace.router, diary.router, compare.router, court.router, drafting.router, evidence.router, intake.router, jobs.router, plans.router, research.router, law.router, admin.router):
         app.include_router(r, prefix="/api")
     return app
 

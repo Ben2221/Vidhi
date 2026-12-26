@@ -1,17 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Sources, Statements, ValidationBadge } from "@/components/Grounded";
+import AnswerView from "@/components/AnswerView";
 import JobStatus from "@/components/JobStatus";
 import { api, runJob, type Answer, type Conversation, type Job } from "@/lib/api";
 
 type Turn = { question: string; job?: Job; answer?: Answer; error?: string; feedback?: string };
-
-const STATUS_LABEL: Record<string, string> = {
-  answered: "Answered from documents",
-  partial: "Partially answered",
-  insufficient_evidence: "Not found in the supplied documents",
-};
 
 export default function AskTab({ matterId }: { matterId: string }) {
   const [question, setQuestion] = useState("");
@@ -120,27 +114,7 @@ export default function AskTab({ matterId }: { matterId: string }) {
           {!t.answer && !t.error && <JobStatus job={t.job} />}
           {t.answer && (
             <>
-              <div className="row">
-                <span className={`badge ${t.answer.status === "answered" ? "ok" : "warn"}`}>{STATUS_LABEL[t.answer.status] ?? t.answer.status}</span>
-                <ValidationBadge v={t.answer.validation} />
-                <span className="muted small">via {t.answer.provider}</span>
-              </div>
-              {t.answer.notice && <div className="notice">{t.answer.notice}</div>}
-              <Statements statements={t.answer.statements} matterId={matterId} />
-              {t.answer.conflicts.length > 0 && (
-                <div>
-                  <h3>Conflicting statements in the sources</h3>
-                  <Statements statements={t.answer.conflicts} matterId={matterId} />
-                </div>
-              )}
-              {t.answer.missing_evidence.length > 0 && (
-                <div>
-                  <h3>Missing or needed evidence</h3>
-                  <ul>{t.answer.missing_evidence.map((c, j) => <li key={j}>{c}</li>)}</ul>
-                </div>
-              )}
-              {t.answer.uncertainty && <div className="muted"><strong>Limitations:</strong> {t.answer.uncertainty}</div>}
-              <Sources sources={t.answer.sources} matterId={matterId} />
+              <AnswerView answer={t.answer} matterId={matterId} />
               <div className="row">
                 <span className="disclaimer grow">{t.answer.disclaimer}</span>
                 {t.feedback ? (

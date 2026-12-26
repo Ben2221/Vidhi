@@ -8,17 +8,19 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit
+from . import audit, plans
 from .ai import evidence, judgments
 from .ai.directions import extract as read_directions
 from .ai.documents import write_document
 from .ai.drafting import case_review
 from .ai.intake import extract as extract_intake
 from .ai.provider import ProviderUnavailable
+from .ai.routing import choose
+from .ai.verification import verify_draft
 from .ai.workflows import answer_question, generate_chronology, research_note
 from .deps import Ctx, load_matter
 from .ingestion.authorities import ingest_authority
-from .models import Conversation, CourtOrder, Document, DraftTemplate, Intake, Job, LegalAuthority
+from .models import Conversation, CourtOrder, Document, Draft, DraftTemplate, Intake, Job, LegalAuthority, Plan
 from .templates import BUILT_IN, Template
 
 RESEARCH_FILTERS = ("authority_type", "court", "date_from", "date_to", "as_of")
@@ -161,6 +163,28 @@ def intake(db: Session, ctx: Ctx, matter_id: str | None, params: dict[str, Any],
     return r
 
 
+def plan(db: Session, ctx: Ctx, matter_id: str, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    m = load_matter(db, ctx, matter_id, write=True)
+    r = choose(db, ctx, m, params["request"])
+    p = Plan(tenant_id=ctx.tenant_id, matter_id=m.id, user_id=ctx.user_id, request=params["request"], origin=r["origin"], notice=r["notice"],
+             not_possible=r["not_possible"], ai_execution_id=r["execution_id"])
+    db.add(p)
+    plans.set_steps(db, p, r["steps"])
+    _audit(db, ctx, "ai.plan", "plan", p.id, origin=p.origin, steps=[s.kind for s in p.steps])
+    return {"plan_id": p.id, "execution_id": r["execution_id"]}
+
+
+def verify(db: Session, ctx: Ctx, matter_id: str | None, params: dict[str, Any], progress=None) -> dict[str, Any]:
+    d = db.scalar(select(Draft).where(Draft.id == params["draft_id"], Draft.tenant_id == ctx.tenant_id))
+    if d is not None and d.matter_id:
+        load_matter(db, ctx, d.matter_id, write=True)
+    elif d is None or (d.created_by != ctx.user_id and not ctx.is_tenant_admin):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Draft not found")
+    r = verify_draft(db, ctx, d)
+    _audit(db, ctx, "ai.verification", "draft", d.id, version=d.version, points_from_rules=r["points_from_rules"], doubts=r["doubts"])
+    return r
+
+
 def load_intake(db: Session, ctx: Ctx, intake_id: str, write: bool = False) -> Intake:
     """An enquiry is open to the person who took it, the person it was given to, and the firm's owners and admins."""
     row = db.scalar(select(Intake).where(Intake.id == intake_id, Intake.tenant_id == ctx.tenant_id))
@@ -190,6 +214,8 @@ HANDLERS = {
     "evidence_map": _ai(evidence_map),
     "statement_comparison": _ai(statement_comparison),
     "intake": _ai(intake),
+    "plan": _ai(plan),
+    "verify_draft": _ai(verify),
     "judgment_summary": _ai(judgment_summary),
     "case_comparison": _ai(compare_judgments),
     "ingest_authority": _authority,

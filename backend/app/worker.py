@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from . import courtwatch, indexing, jobs, ops
+from . import courtwatch, indexing, jobs, ops, plans
 from .config import get_settings
 from .db import init_db
 from .ingestion.pipeline import drain_queue
@@ -43,7 +43,8 @@ def main(poll_seconds: float = 2.0) -> None:
     ops.warn_if_row_security_is_off()
     stop = threading.Event()
     loops = [("documents", drain_queue, poll_seconds), ("authorities", lambda: jobs.drain(kinds=("ingest_authority",)), poll_seconds),
-             ("reminders", send_due, 300.0), ("court source", courtwatch.check_due, 300.0), ("index", indexing.refresh, 300.0)]
+             ("reminders", send_due, 300.0), ("court source", courtwatch.check_due, 300.0), ("index", indexing.refresh, 300.0),
+             ("plans", plans.sweep, 60.0)]
     loops += [(f"ai-{i + 1}", lambda: jobs.drain(kinds=AI_KINDS, limit=1), poll_seconds) for i in range(get_settings().ai_workers)]
     threads = [threading.Thread(target=_loop, args=(name, work, pause, stop), name=name, daemon=True) for name, work, pause in loops]
     for t in threads:

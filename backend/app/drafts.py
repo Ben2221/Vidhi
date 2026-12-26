@@ -34,6 +34,11 @@ def keep_version(db: Session, d: Draft, actor_id: str) -> None:
     d.version += 1
 
 
+def without_marks(text: str) -> str:
+    """The words of a draft, without source labels and marks."""
+    return _MARK.sub("", _REF.sub("", text))
+
+
 def _short(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= 160 else text[:157] + "..."
@@ -75,6 +80,10 @@ def issues(db: Session, d: Draft) -> list[dict[str, Any]]:
                     add("check", c, plain)
             elif find_dates(words) or AMOUNT.search(words):
                 add("unsupported", "States a date or an amount without a source", plain)
+    words = without_marks(body)
+    for x in (d.model_review or {}).get("doubts", []):  # those whose wording has not been changed since
+        if quote_in(x["quote"], body) or quote_in(x["quote"], words):
+            add("doubt", f"Second reading: {x['concern']}", _short(x["quote"]))
     for c in citations.check_text(db, body):
         if not c["found"]:
             add("citation", f"{c['written']} is not in the legal corpus. Check it in an official or licensed source")

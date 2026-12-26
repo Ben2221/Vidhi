@@ -3,9 +3,14 @@ from __future__ import annotations
 from alembic import context
 
 from app.db import get_engine
-from app.models import Base
+from app.models import Base, UtcDateTime
 
 target_metadata = Base.metadata
+
+
+def render_item(kind, item, autogen_context):
+    """Migrations must not import the application's own column type, which may change later."""
+    return "sa.DateTime(timezone=True)" if kind == "type" and isinstance(item, UtcDateTime) else False
 
 
 def run_migrations_offline() -> None:
@@ -37,7 +42,8 @@ def _run(connection) -> None:
         # Row-level security also binds the owner of the tables; migrations work on every firm's rows.
         connection.exec_driver_sql("SELECT set_config('app.system', 'on', false)")
     # render_as_batch: lets ALTER TABLE work on SQLite (dev/test) as well as PostgreSQL.
-    context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True, compare_type=True)
+    context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True, compare_type=True,
+                      render_item=render_item)
     with context.begin_transaction():
         context.run_migrations()
     if enforced:

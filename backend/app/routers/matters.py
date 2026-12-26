@@ -13,7 +13,7 @@ from .. import audit
 from ..db import get_db
 from ..deps import Ctx, accessible_matter_ids, can_open, firm_policy, get_ctx, load_matter, matter_permission
 from ..downloads import content_disposition, safe_filename, withheld_reason
-from ..models import AuditEvent, Client, CourtOrder, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Task, User
+from ..models import AuditEvent, Client, CourtOrder, Document, DocumentPage, Draft, EvidenceLink, Fact, Finding, Matter, MatterAccess, MatterEvent, MatterNote, Membership, Party, Plan, Task, User
 from ..retrieval import search_matter
 from ..schemas import AccessIn, AccessOut, CourtOrderOut, EvidenceLinkOut, FactOut, FindingOut, MatterIn, MatterOut, MatterPatch, NoteIn, NoteOut, PartyIn
 from ..storage import get_store
@@ -281,6 +281,11 @@ def export_matter(matter_id: str, ctx: Ctx = Depends(get_ctx), db: Session = Dep
             "findings": [FindingOut.model_validate(x).model_dump(mode="json") for x in findings]}, ensure_ascii=False, indent=1))
         orders = db.scalars(select(CourtOrder).where(CourtOrder.matter_id == m.id)).all()
         zf.writestr("orders.json", json.dumps([CourtOrderOut.model_validate(x).model_dump(mode="json") for x in orders], ensure_ascii=False, indent=1))
+        plans = db.scalars(select(Plan).where(Plan.matter_id == m.id).order_by(Plan.created_at)).all()
+        zf.writestr("plans.json", json.dumps([
+            {"request": p.request, "status": p.status, "created_at": p.created_at.isoformat(),
+             "steps": [{"kind": s.kind, "params": s.params, "status": s.status, "result": s.result, "decided_by": s.decided_by, "note": s.note,
+                        "finished_at": s.finished_at.isoformat() if s.finished_at else None} for s in p.steps]} for p in plans], ensure_ascii=False, indent=1))
         notes = db.scalars(select(MatterNote).where(MatterNote.matter_id == m.id).order_by(MatterNote.created_at)).all()
         zf.writestr("notes.json", json.dumps([NoteOut.model_validate(x).model_dump(mode="json") for x in notes], ensure_ascii=False, indent=1))
         for dr in db.scalars(select(Draft).where(Draft.matter_id == m.id)).all():

@@ -23,7 +23,7 @@ from .db import get_engine
 # Tables that hold a firm's data. A test checks that every model with a tenant_id is listed here or below.
 SCOPED = ["matters", "matter_access", "documents", "document_pages", "document_passages", "conversations", "facts", "evidence_links", "findings", "matter_events", "tasks", "court_holidays",
           "ai_executions", "ai_usage", "jobs", "drafts", "draft_versions", "draft_templates",
-          "clients", "parties", "matter_notes", "intakes", "court_orders", "court_watches", "notifications"]
+          "clients", "parties", "matter_notes", "intakes", "court_orders", "court_watches", "notifications", "plans", "plan_steps"]
 UNSCOPED = ["memberships", "user_sessions", "invitations", "audit_events"]  # audit_events has its own policy
 
 RULE = "(tenant_id = current_setting('app.tenant_id', true) OR current_setting('app.system', true) = 'on')"

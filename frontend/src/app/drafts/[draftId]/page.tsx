@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Sources } from "@/components/Grounded";
+import JobStatus from "@/components/JobStatus";
 import Markdown from "@/components/Markdown";
 import Redline from "@/components/Redline";
 import { useMe } from "@/components/Shell";
-import { api, ApiError, download, type CompareResult, type Draft, type DraftIssue, type DraftVersion } from "@/lib/api";
+import { api, ApiError, download, inIndia, runJob, type CompareResult, type Draft, type DraftIssue, type DraftVersion, type Job } from "@/lib/api";
 
 export default function DraftPage() {
   const { draftId } = useParams<{ draftId: string }>();
@@ -23,6 +24,8 @@ export default function DraftPage() {
   const [versions, setVersions] = useState<DraftVersion[]>([]);
   const [changes, setChanges] = useState<{ from: number; result: Pick<CompareResult, "changes" | "summary"> } | null>(null);
   const [clean, setClean] = useState<string | null>(null);
+  const [reading, setReading] = useState<Job | undefined>();
+  const [readingNotice, setReadingNotice] = useState<string | null>(null);
 
   const show = useCallback((d: Draft) => {
     setDraft(d);
@@ -62,6 +65,17 @@ export default function DraftPage() {
     }
   }
 
+  const readAgain = () =>
+    attempt(async () => {
+      setReadingNotice(null);
+      try {
+        const r = await runJob<{ notice: string | null }>(`/drafts/${draftId}/second-reading`, {}, setReading);
+        setReadingNotice(r.notice);
+        show(await api<Draft>(`/drafts/${draftId}`));
+      } finally {
+        setReading(undefined);
+      }
+    });
   const compareWithNow = (n: number) =>
     attempt(async () => setChanges({ from: n, result: await api(`/drafts/${draftId}/compare?old=${n}&new=${draft?.version}`) }));
   const restore = (n: number) =>
@@ -144,6 +158,19 @@ export default function DraftPage() {
               <button className="ghost" onClick={() => setAsking(false)}>Not yet</button>
             </div>
           )}
+        </div>
+      )}
+
+      {!editing && !approved && (
+        <div className="row small no-print">
+          <button className="secondary" disabled={!!reading} onClick={readAgain}>Ask for a second reading</button>
+          <span className="muted grow">
+            {readingNotice ??
+              (draft.model_review
+                ? `Last second reading: ${inIndia(draft.model_review.at)}, version ${draft.model_review.version}, ${draft.model_review.doubts.length} doubt${draft.model_review.doubts.length === 1 ? "" : "s"}. No doubts would not mean that the draft is right.`
+                : "A model compares the draft with its sources and raises doubts. It cannot approve anything.")}
+          </span>
+          {reading && <JobStatus job={reading} />}
         </div>
       )}
 

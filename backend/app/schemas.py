@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -711,6 +711,7 @@ class DraftOut(ORM):
     status: str
     ai_execution_id: str | None
     version: int
+    model_review: dict[str, Any] | None
     created_at: datetime
     updated_at: datetime
 
@@ -736,6 +737,47 @@ class DocumentIn(BaseModel):
     details: dict[str, str] = Field(default={}, max_length=60)
     instructions: str | None = Field(default=None, max_length=8000)
     authority_ids: list[str] = Field(default=[], max_length=12)
+
+
+# --- plans ---
+class PlanIn(BaseModel):
+    request: str = Field(min_length=3, max_length=4000)
+
+
+class _Step(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    why: str = Field(default="", max_length=300)
+
+
+class QuestionStep(_Step):
+    kind: Literal["ask", "research_note"]
+    question: str = Field(min_length=3, max_length=4000)
+
+
+class ReadingStep(_Step):
+    kind: Literal["chronology", "facts", "evidence_map"]
+
+
+class CaseReviewStep(_Step):
+    kind: Literal["case_review"]
+    focus: str | None = Field(default=None, max_length=4000)
+
+
+class DocumentStep(_Step):
+    kind: Literal["document"]
+    document_kind: str = Field(max_length=30)
+    template_id: str | None = Field(default=None, max_length=32)
+    acting_for: Literal["claimant", "defendant", ""] = ""
+
+
+class PlanStepsIn(BaseModel):
+    steps: list[Annotated[QuestionStep | ReadingStep | CaseReviewStep | DocumentStep, Field(discriminator="kind")]] = Field(min_length=1, max_length=6)
+
+
+class PlanContinueIn(BaseModel):
+    authority_ids: list[str] = Field(default=[], max_length=12)
+    note: str | None = Field(default=None, max_length=2000)
+    confirm: bool = False
 
 
 # --- corpus ---

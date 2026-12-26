@@ -54,7 +54,8 @@ def handlers() -> dict[str, Handler]:
 # --- starting and stopping -----------------------------------------------------------------------
 
 
-def start(db: Session, ctx: Ctx, kind: str, params: dict[str, Any], matter_id: str | None = None, *, once: bool = False) -> Job:
+def start(db: Session, ctx: Ctx, kind: str, params: dict[str, Any], matter_id: str | None = None, *, once: bool = False,
+          plan_step_id: str | None = None) -> Job:
     """Queue a job. With `once`, a job of this kind already waiting or running for the matter is returned instead."""
     mine = select(Job).where(Job.tenant_id == ctx.tenant_id, Job.status.in_(ACTIVE))
     if once:
@@ -66,7 +67,7 @@ def start(db: Session, ctx: Ctx, kind: str, params: dict[str, Any], matter_id: s
     waiting = db.scalar(select(func.count()).select_from(mine.where(Job.user_id == ctx.user_id).subquery()))
     if waiting >= MAX_WAITING_PER_USER:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "You have too many requests waiting. Let some finish first.")
-    job = Job(tenant_id=ctx.tenant_id, user_id=ctx.user_id, matter_id=matter_id, kind=kind, params=params)
+    job = Job(tenant_id=ctx.tenant_id, user_id=ctx.user_id, matter_id=matter_id, kind=kind, params=params, plan_step_id=plan_step_id)
     db.add(job)
     db.flush()
     audit.record(db, tenant_id=ctx.tenant_id, actor_id=ctx.user_id, action="job.start", resource_type="job",
@@ -146,6 +147,7 @@ def run(job_id: str, now: datetime | None = None) -> bool:
         try:
             ctx = _context(db, job)
             bind_tenant(db, job.tenant_id)
+            db.info["job_id"] = job.id  # AI records and usage point back to the job
             progress(0, 0)
             result = handlers()[job.kind](db, ctx, job, progress)
             outcome = {"status": "succeeded", "result": jsonable_encoder(result)}
@@ -165,11 +167,22 @@ def run(job_id: str, now: datetime | None = None) -> bool:
             outcome = {"status": "failed", "error": f"Something went wrong ({type(exc).__name__}). Try again."}
         if outcome["status"] == "succeeded" and _cancel_requested(job.id):
             outcome = {"status": "cancelled"}
-        _finish(job, **outcome)
+        finished = _finish(job, **outcome)
         metrics.jobs.inc(job.kind, outcome["status"])
+        if finished and job.plan_step_id and outcome["status"] != "queued":
+            _move_plan_on(job)
         return True
     finally:
         db.close()
+
+
+def _move_plan_on(job: Job) -> None:
+    from . import plans
+
+    try:
+        plans.after(job)
+    except Exception:  # noqa: BLE001 - the job itself is done; `plans.sweep` tries again
+        log.exception("plan of job %s could not move on", job.id)
 
 
 def _cancel_requested(job_id: str) -> bool:

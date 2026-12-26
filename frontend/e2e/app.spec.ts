@@ -307,3 +307,41 @@ test("court: an order from a document, its directions, and an honest source stat
   await page.getByRole("link", { name: "Notifications" }).click();
   await expect(page.getByText("Nothing yet.")).toBeVisible();
 });
+
+test("assistant: a plan waits for review before it writes a document", async ({ page }) => {
+  await register(page);
+  await newMatter(page, "Himgiri v. Sutlej");
+  await tab(page, "Documents");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "plaint.pdf", mimeType: "application/pdf",
+    buffer: pdf([["PLAINT", "The plaintiff most respectfully states in this plaint:", "1. Invoice HY/2231 for Rs. 4,00,000 fell due on 30 September 2022."]]),
+  });
+  await expect(page.getByText("ready", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await tab(page, "Assistant");
+  await page.locator("#request").fill("Extract the facts and the evidence, and draft a legal notice");
+  await page.getByRole("button", { name: "Propose steps" }).click();
+  const steps = page.getByTestId("step");
+  await expect(steps).toHaveCount(5, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Remove Find evidence for and against each fact" }).click();
+  await expect(steps).toHaveCount(4);
+  await page.getByLabel("You act for").selectOption("claimant");
+  await expect(page.getByLabel("You act for")).toHaveValue("claimant");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByTestId("review")).toContainText("facts: 0 approved, 1 not reviewed", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByTestId("review")).toContainText("the document would be an empty structure");
+
+  await tab(page, "Evidence");
+  await page.getByRole("button", { name: "Approve" }).first().click();
+  await expect(page.getByText("approved").first()).toBeVisible();
+  await page.getByRole("link", { name: "Notifications" }).click();
+  await page.getByRole("link", { name: "Himgiri v. Sutlej" }).click();
+  await page.getByRole("button", { name: /^Extract the facts/ }).click();
+  await expect(page.getByTestId("review")).toContainText("facts: 1 approved, 0 not reviewed");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByTestId("plan").getByText("finished")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: "Open the draft" }).click();
+  await expect(page.locator(".document")).toContainText("Invoice HY/2231");
+  await page.getByRole("button", { name: "Ask for a second reading" }).click();
+  await expect(page.getByText("there was no second reading", { exact: false })).toBeVisible({ timeout: 30_000 });
+});

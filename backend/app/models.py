@@ -482,6 +482,7 @@ class AIExecution(TimestampMixin, Base):
     matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(String(32))
     conversation_id: Mapped[str | None] = mapped_column(ForeignKey("conversations.id", ondelete="SET NULL"), index=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), index=True)  # the job it ran in, if any
     workflow: Mapped[str] = mapped_column(String(40))  # matter_qa | chronology | research_note
     provider: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(80))
@@ -505,6 +506,7 @@ class AIUsage(TimestampMixin, Base):
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
     user_id: Mapped[str] = mapped_column(String(32), index=True)
     matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="SET NULL"))
+    job_id: Mapped[str | None] = mapped_column(String(32), index=True)
     workflow: Mapped[str] = mapped_column(String(40))
     provider: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(80))
@@ -520,6 +522,7 @@ class Job(TimestampMixin, Base):
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
     matter_id: Mapped[str | None] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(String(32), index=True)  # who started it; it runs with their access
+    plan_step_id: Mapped[str | None] = mapped_column(String(32), index=True)  # the step of a plan that this job carries out
     kind: Mapped[str] = mapped_column(String(40))
     params: Mapped[dict[str, Any]] = mapped_column(default=dict)
     status: Mapped[str] = mapped_column(String(12), default="queued", index=True)  # queued|running|succeeded|failed|cancelled
@@ -533,6 +536,41 @@ class Job(TimestampMixin, Base):
     started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     heartbeat_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class Plan(TimestampMixin, Base):
+    """A request that takes several workflows. It runs with the access of the person who asked."""
+
+    __tablename__ = "plans"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    matter_id: Mapped[str] = mapped_column(ForeignKey("matters.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(32))
+    request: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(12), default="proposed", index=True)  # proposed|running|waiting|done|failed|cancelled
+    origin: Mapped[str] = mapped_column(String(10))  # ai | rule: how the steps were first chosen
+    notice: Mapped[str | None] = mapped_column(Text)
+    not_possible: Mapped[list[Any]] = mapped_column(default=list)  # parts of the request that no workflow does
+    ai_execution_id: Mapped[str | None] = mapped_column(String(32))
+    steps: Mapped[list[PlanStep]] = relationship(order_by="PlanStep.position", cascade="all, delete-orphan", passive_deletes=True)
+
+
+class PlanStep(TimestampMixin, Base):
+    __tablename__ = "plan_steps"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    plan_id: Mapped[str] = mapped_column(ForeignKey("plans.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(40))  # a kind of job, or "review": a pause until a lawyer decides
+    why: Mapped[str] = mapped_column(Text, default="")
+    params: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending|running|waiting|done|failed|cancelled
+    result: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    decided_by: Mapped[str | None] = mapped_column(String(32))
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class Draft(TimestampMixin, Base):
@@ -549,6 +587,7 @@ class Draft(TimestampMixin, Base):
     created_by: Mapped[str] = mapped_column(String(32))
     approved_by: Mapped[str | None] = mapped_column(String(32))
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    model_review: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # doubts from the last second reading, and the version it read
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
 

@@ -8,11 +8,12 @@ import DocumentsTab from "@/components/matter/DocumentsTab";
 import DraftingTab from "@/components/matter/DraftingTab";
 import EvidenceTab from "@/components/matter/EvidenceTab";
 import OverviewTab from "@/components/matter/OverviewTab";
+import PlansTab from "@/components/matter/PlansTab";
 import ResearchTab from "@/components/matter/ResearchTab";
 import TasksTab from "@/components/matter/TasksTab";
 import { api, download, type Matter } from "@/lib/api";
 
-const TABS = ["Documents", "Ask", "Chronology", "Evidence", "Drafting", "Research", "Diary", "Overview & sharing"] as const;
+const TABS = ["Documents", "Ask", "Assistant", "Chronology", "Evidence", "Drafting", "Research", "Diary", "Overview & sharing"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function MatterPage() {
@@ -59,6 +60,7 @@ export default function MatterPage() {
       </div>
       {tab === "Documents" && <DocumentsTab matterId={id} canEdit={canEdit} />}
       {tab === "Ask" && <AskTab matterId={id} />}
+      {tab === "Assistant" && <PlansTab matterId={id} canEdit={canEdit} />}
       {tab === "Chronology" && <ChronologyTab matterId={id} canEdit={canEdit} />}
       {tab === "Evidence" && <EvidenceTab matterId={id} canEdit={canEdit} />}
       {tab === "Drafting" && <DraftingTab matterId={id} canEdit={canEdit} />}

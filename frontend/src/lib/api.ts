@@ -340,6 +340,7 @@ export type Draft = {
   sources: Source[];
   status: string;
   version: number;
+  model_review: { version: number; at: string; doubts: unknown[]; notice: string | null } | null;
   created_at: string;
   updated_at: string;
 };
@@ -480,6 +481,33 @@ export type CourtOrder = {
   origin: "manual" | "document" | "court_source";
   source_name: string | null;
   source_as_of: string | null;
+};
+export type PlanStep = {
+  id: string;
+  kind: string;
+  why: string;
+  params: { question?: string; focus?: string; document_kind?: string; template_id?: string | null; acting_for?: string };
+  status: string;
+  result: Record<string, unknown>;
+  error: string | null;
+  note: string | null;
+  decided_by_name: string | null;
+  finished_at: string | null;
+  answer: Answer | null;
+  usage: { calls: number; input_tokens: number; output_tokens: number; records: { id: string; workflow: string; provider: string; model: string; prompt_version: string; source_ids: string[] }[] };
+};
+export type Plan = {
+  id: string;
+  matter_id: string;
+  request: string;
+  status: string;
+  notice: string | null;
+  not_possible: string[];
+  created_at: string;
+  created_by: string;
+  created_by_name: string | null;
+  review: { counts: Record<string, { suggested: number; approved: number }>; authorities: { id: string; title: string; citation: string | null; warning: string | null }[] } | null;
+  steps: PlanStep[];
 };
 export type CourtWatch = {
   available: boolean;

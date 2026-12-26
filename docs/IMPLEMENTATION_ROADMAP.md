@@ -128,14 +128,14 @@ Findings are worded as possible inconsistencies. Vidhi never concludes fraud, pe
 
 By this point each specialist exists as a typed workflow running as a job. This phase adds:
 
-1. A router that selects a workflow from a request made in the assistant.
-2. Multi-step plans for requests that need several workflows, such as facts, then research, then a draft.
-3. Approval steps that pause a plan until a lawyer decides.
-4. A verification step combining code checks with model review. The model may raise doubts; it may not certify.
+1. Done: a request made in the assistant is turned into proposed steps. The model sees the request, never a document, and can only pick from a fixed list. Code sets the order and rejects dates, amounts and citations that the model adds. Without a model, words in the request choose the steps.
+2. Done: plans of up to six chosen steps, which the person can change before starting. Each step is an ordinary job with that person's access.
+3. Done: a plan that prepares facts, dates or research stops before a document is written, until an advocate has reviewed them and chosen the authorities.
+4. Done: every draft in a plan is checked by the rules and by a second reading. A doubt has to quote the draft, joins the points to settle before approval, and cannot remove one. It can also be asked for on any draft.
 
-Choose between extending the job table and adopting LangGraph here, based on how complex the real plans are.
+**Decision: extend the job table.** The plans are short lists without loops or branches. The job table already has retries, cancellation, limits per firm, access checks at run time and a record of each run, so LangGraph would add a second place where state lives and give nothing in return. Reconsider if plans need branches or loops.
 
-**Exit criteria:** every step is recorded with inputs, sources, cost and approver; no workflow can reach data its user cannot.
+**Exit criteria:** every step is recorded with inputs, sources, cost (in tokens) and approver; no workflow can reach data its user cannot. Both are met and tested in `backend/tests/test_plans.py`. How well the model chooses steps and raises doubts has not been measured with a live model.
 
 ## Phase 8: Production readiness
 

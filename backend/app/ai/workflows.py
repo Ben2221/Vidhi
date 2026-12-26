@@ -126,7 +126,7 @@ RESEARCH_SCHEMA = {
 # --- helpers ---------------------------------------------------------------------------
 
 
-_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus|earlier|template|facts?|parts)\b)", re.IGNORECASE)
+_DELIMITER = re.compile(r"<(?=\s*/?\s*(?:sources?|question|focus|earlier|template|facts?|parts|request|draft)\b)", re.IGNORECASE)
 
 
 def _safe(text: str) -> str:
@@ -220,6 +220,7 @@ def _record(db: Session, ctx: Ctx, *, matter_id: str | None, workflow: str, prom
         tenant_id=ctx.tenant_id,
         matter_id=matter_id,
         user_id=ctx.user_id,
+        job_id=db.info.get("job_id"),
         workflow=workflow,
         provider=result.provider if result else "deterministic",
         model=result.model if result else "none",
