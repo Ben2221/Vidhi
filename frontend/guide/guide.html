@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vidhi user guide</title>
+<style>
+  body { font: 10.5pt/1.5 "Segoe UI", Arial, sans-serif; color: #1d2433; margin: 0; }
+  h1 { font: 600 24pt/1.2 Georgia, serif; margin: 0 0 4mm; }
+  h2 { font: 600 16pt/1.25 Georgia, serif; margin: 9mm 0 3mm; break-after: avoid; }
+  #start { break-before: page; margin-top: 0; }
+  h3 { font-size: 11.5pt; margin: 6mm 0 1.5mm; break-after: avoid; }
+  p { margin: 0 0 2.5mm; }
+  ol, ul { margin: 0 0 3mm; padding-left: 6mm; }
+  li { margin-bottom: 1.2mm; }
+  img { display: block; box-sizing: border-box; width: 100%; border: 1px solid #cfd5df; border-radius: 4px; margin: 3mm 0 1mm; break-inside: avoid; }
+  figure { margin: 0 0 4mm; break-inside: avoid; }
+  figcaption { font-size: 8.5pt; color: #5a6475; }
+  pre { background: #f3f5f8; border: 1px solid #dde2ea; border-radius: 4px; padding: 2.5mm 3mm; font: 9pt/1.5 Consolas, monospace; margin: 1.5mm 0 3mm; white-space: pre-wrap; break-inside: avoid; }
+  code { font: 9pt Consolas, monospace; background: #f3f5f8; padding: 0 1mm; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; }
+  th, td { text-align: left; vertical-align: top; border-bottom: 1px solid #dde2ea; padding: 1.8mm 3mm 1.8mm 0; }
+  th { font-size: 9pt; color: #5a6475; }
+  tr { break-inside: avoid; }
+  .note { background: #fdf6e6; border: 1px solid #ecd9a8; border-radius: 4px; padding: 2.5mm 3.5mm; margin: 3mm 0 4mm; break-inside: avoid; }
+  .note p:last-child { margin: 0; }
+  .lead { font-size: 12pt; color: #3a4457; }
+  .toc { columns: 2; list-style: none; padding: 0; margin-top: 3mm; }
+  a { color: #1d4f91; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<h1>Vidhi user guide</h1>
+<p class="lead">How to start Vidhi, and how to take a case from its papers to an approved draft.</p>
+<p>Vidhi is a workspace for advocates and chambers. You keep each case as a <strong>matter</strong>. You upload its papers, and Vidhi helps you find answers in them, build a list of dates, sort the evidence, write drafts and keep the diary.</p>
+
+<div class="note">
+<p><strong>Three things to know first</strong></p>
+<ul>
+  <li><strong>You approve.</strong> What Vidhi finds or writes is a suggestion until you approve it.</li>
+  <li><strong>Check the source.</strong> Suggestions link to the page they came from. Open it before you rely on them.</li>
+  <li><strong>The court's own list decides.</strong> Always confirm hearing dates against the official cause list. Vidhi never files, sends or serves anything.</li>
+</ul>
+</div>
+
+<h3>In this guide</h3>
+<ul class="toc">
+  <li><a href="#start">1. Start Vidhi</a></li>
+  <li><a href="#first">2. Your first ten minutes</a></li>
+  <li><a href="#matters">3. Matters</a></li>
+  <li><a href="#documents">4. Documents</a></li>
+  <li><a href="#ask">5. Ask questions</a></li>
+  <li><a href="#chronology">6. Chronology</a></li>
+  <li><a href="#evidence">7. Evidence</a></li>
+  <li><a href="#drafting">8. Drafts</a></li>
+  <li><a href="#assistant">9. The assistant</a></li>
+  <li><a href="#diary">10. Diary and court dates</a></li>
+  <li><a href="#today">11. The Today page</a></li>
+  <li><a href="#more">12. The other pages</a></li>
+  <li><a href="#share">13. Sharing and safety</a></li>
+  <li><a href="#labels">14. What the labels mean</a></li>
+  <li><a href="#problems">15. If something goes wrong</a></li>
+</ul>
+<p>The pictures show an invented case. Its parties, facts and dates are not real. Guide made on {{version}}.</p>
+
+<h2 id="start">1. Start Vidhi</h2>
+<p>Vidhi has three parts. Each runs in its own terminal window, and all three stay open while you work. These commands are for PowerShell on Windows. Start each one from the <code>Vidhi</code> folder.</p>
+<table>
+  <tr><th>Part</th><th>What it does</th><th>Needed?</th></tr>
+  <tr><td>Backend</td><td>Holds your data and does the work</td><td>Always</td></tr>
+  <tr><td>Frontend</td><td>The website you see</td><td>Always</td></tr>
+  <tr><td>Worker</td><td>Daily court checks and reminder e-mails</td><td>For daily court checks and reminders</td></tr>
+</table>
+
+<h3>Set up once</h3>
+<p>You need Python 3.11 or later and Node 20 or later.</p>
+<pre>cd backend
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+cd ..\frontend
+npm install</pre>
+<p>If <code>backend\.env</code> does not exist yet, copy <code>backend\.env.example</code> to it. If it exists, leave it alone: it holds your settings and keys.</p>
+
+<h3>Start it each time</h3>
+<p><strong>Window 1, backend</strong></p>
+<pre>cd backend
+.venv\Scripts\python -m uvicorn app.main:app --port 8000</pre>
+<p><strong>Window 2, worker</strong> (start it after the backend is running)</p>
+<pre>cd backend
+.venv\Scripts\python -m app.worker</pre>
+<p><strong>Window 3, frontend</strong></p>
+<pre>cd frontend
+npm run dev</pre>
+<p>Open <a href="http://localhost:3000">http://localhost:3000</a>. To check the backend alone, open <a href="http://localhost:8000/ready">http://localhost:8000/ready</a>.</p>
+<p>To stop, press <strong>Ctrl+C</strong> in each window. Your data stays in <code>backend\data</code>.</p>
+
+<h3>Turn on the AI (optional)</h3>
+<p>Vidhi works without AI: it then finds passages, dates and facts by fixed rules, and drafts are filled from your approved facts. With AI it also writes answers and drafts in full sentences. The AI is Claude, from Anthropic, and is charged to your Anthropic account. The passages it needs from your documents are sent to Anthropic, so get your client's consent where you need it.</p>
+<p>Set the key in window 1 <em>and</em> window 2 before you start them. It is not read from the <code>.env</code> file.</p>
+<pre>$env:ANTHROPIC_API_KEY = "your-key"</pre>
+
+<h2 id="first">2. Your first ten minutes</h2>
+<h3>Try the sample case</h3>
+<p>With the backend running, open one more window:</p>
+<pre>cd backend
+.venv\Scripts\python scripts\seed_demo.py</pre>
+<p>This makes an invented case with two documents. Sign in with <code>demo@vidhi-demo.in</code> and <code>vidhi-demo-password</code>. Use this account only on your own computer, because the password is public.</p>
+<ol>
+  <li>Open the case <strong>Meridian Textiles v. Kaveri Garments</strong>. In <strong>Documents</strong>, change the type of <em>plaint_sample.pdf</em> to <strong>plaint or petition</strong>. Vidhi guesses it wrongly.</li>
+  <li>In <strong>Ask</strong>, type: <em>When was the second consignment delivered and is that disputed?</em></li>
+  <li>In <strong>Chronology</strong>, click <strong>Extract chronology</strong> and approve a few events.</li>
+  <li>In <strong>Drafting</strong>, click <strong>Prepare List of Dates</strong>.</li>
+  <li>In <strong>Diary</strong>, click <strong>Find next dates in orders</strong>.</li>
+</ol>
+<h3>Make your own workspace</h3>
+<p>On the sign-in page click <strong>New chambers? Create a workspace</strong>. Fill in your chambers' name, your name, your e-mail and a password of at least 10 characters. You become the owner of the workspace.</p>
+<figure><img src="register.png" style="width:52%"><figcaption>Creating a workspace.</figcaption></figure>
+
+<h2 id="matters">3. Matters</h2>
+<p>A matter is one case. Everything about the case stays inside it, and answers in one matter never use another matter's documents.</p>
+<ol>
+  <li>Click <strong>New matter</strong> and type a title. Only the title is required.</li>
+  <li>Add the court, the case number and the <strong>CNR</strong> if you have it. The CNR is the 16-character number the eCourts system gives a case. Checks with eCourtsIndia need it.</li>
+  <li>Write the parties one per line, for example <em>Acme Traders - Plaintiff</em>. Click <strong>Create matter</strong>.</li>
+</ol>
+<figure><img src="matters.png"><figcaption>The Matters page with the form for a new matter.</figcaption></figure>
+<p>You can change all of this later under <strong>Overview &amp; sharing</strong> in the matter.</p>
+
+<h2 id="documents">4. Documents</h2>
+<p>Upload the case papers first. Most other tabs work from them. Vidhi reads PDF and Word (.docx) files up to 50 MB each.</p>
+<ol>
+  <li>Open the matter's <strong>Documents</strong> tab and add your files.</li>
+  <li>Wait until the status is <strong>ready</strong>.</li>
+  <li>Check the suggested type, such as plaint or order, and correct it if it is wrong. Without AI, Vidhi finds facts only in papers marked as pleadings, affidavits, notices or letters.</li>
+</ol>
+<figure><img src="documents.png"><figcaption>Two documents, read and ready. The suggested type of the plaint is wrong and needs correcting.</figcaption></figure>
+<ul>
+  <li>Click a document's name to read its text page by page. Click <strong>Original</strong> for the file itself.</li>
+  <li>To replace a document, upload the new file under the same name. Vidhi keeps both and uses the newest.</li>
+  <li><strong>Compare two documents</strong> shows what was added, removed or changed.</li>
+</ul>
+<div class="note"><p><strong>Scanned papers:</strong> a page marked <strong>low-confidence</strong> had little or no text that could be read. Vidhi can't use what it can't read. Scans need the Tesseract program, which is installed separately. The README explains how.</p></div>
+
+<h2 id="ask">5. Ask questions</h2>
+<p>In <strong>Ask</strong>, type a question about the case. Vidhi answers only from this matter's documents and shows the file and page for each point.</p>
+<figure><img src="ask.png"><figcaption>An answer without AI: Vidhi shows the matching passages with their pages.</figcaption></figure>
+<ul>
+  <li>Ask about one thing at a time, using words that are likely to be in the papers.</li>
+  <li>If the documents don't answer the question, Vidhi says so. That may mean a paper is missing.</li>
+  <li><strong>Useful</strong> and <strong>Wrong / unhelpful</strong> record your view of the answer.</li>
+</ul>
+
+<h2 id="chronology">6. Chronology</h2>
+<p>The chronology is the list of events in the case.</p>
+<ol>
+  <li>Click <strong>Extract chronology</strong>. Vidhi suggests events, each with the words and page it came from.</li>
+  <li>Click <strong>Open source</strong> to check one, then <strong>Approve</strong>, <strong>Edit</strong> or <strong>Reject</strong> it.</li>
+  <li>Use <strong>Add event</strong> for anything the papers don't show.</li>
+</ol>
+<figure><img src="chronology.png"><figcaption>Events with their sources, some already approved.</figcaption></figure>
+<p>Vidhi may mark events that seem to conflict, for example two dates for one delivery. That is something for you to check, not a finding that anyone is wrong.</p>
+
+<h2 id="evidence">7. Evidence</h2>
+<p>This tab shows what each side says and which paper supports or contradicts it.</p>
+<ol>
+  <li>Click <strong>Find facts</strong>, then approve the ones you will use.</li>
+  <li>Click <strong>Link evidence</strong>, or <strong>Add evidence</strong> on one fact, to connect it to a page. The quotation must be on that page.</li>
+  <li>To set two statements side by side, choose them under <strong>Compare statements</strong> and click <strong>Compare</strong>.</li>
+  <li><strong>Matrix as draft</strong> turns the table into a document you can edit.</li>
+</ol>
+<figure><img src="evidence.png"><figcaption>Facts found in the sample plaint.</figcaption></figure>
+
+<h2 id="drafting">8. Drafts</h2>
+<p>Drafts use only the facts and events you have <strong>approved</strong>, so review those first.</p>
+<ol>
+  <li>For a list of dates, click <strong>Prepare List of Dates</strong>.</li>
+  <li>For another document, such as a legal notice, choose it under <strong>Write a document</strong>. Say which side you act for, add details if you like, and click <strong>Write draft</strong>.</li>
+  <li><strong>Case review</strong> reads the whole file and lists contradictions, missing evidence and questions for the client. It needs AI to be useful.</li>
+</ol>
+<figure><img src="drafting.png"><figcaption>The Drafting tab.</figcaption></figure>
+<p>Your draft opens on its own page, with a list of what still needs attention.</p>
+<figure><img src="draft.png"><figcaption>A draft of a legal notice. Points to fill in or check are listed above the text.</figcaption></figure>
+<ol>
+  <li>Click <strong>Edit</strong> to change the text. Fill in everything marked <strong>TO FILL</strong>.</li>
+  <li>Read the draft against its sources. Then click <strong>Approve</strong>.</li>
+  <li>After approval, <strong>Clean copy</strong> hides the source marks. <strong>Download Word</strong> or <strong>Print or save as PDF</strong> gives you the file.</li>
+</ol>
+<div class="note"><p>The built-in templates give structure only. No advocate has reviewed them yet. To use your own wording, open <strong>Manage templates</strong> and copy one.</p></div>
+
+<h2 id="assistant">9. The assistant</h2>
+<p>The assistant joins several of these steps. Say what you need, and it proposes a plan. Nothing runs until you click <strong>Start</strong>.</p>
+<figure><img src="assistant.png"><figcaption>A proposed plan. You can remove, change or add steps.</figcaption></figure>
+<p>Before it writes a document, the plan stops so that you can review the facts. Click <strong>Continue</strong> when you are ready. You can leave the page while it works, and <strong>Notifications</strong> tells you when it is waiting for you.</p>
+
+<h2 id="diary">10. Diary and court dates</h2>
+<p>Each matter has a diary of hearings, deadlines and tasks. You can fill it in three ways:</p>
+<ul>
+  <li><strong>By hand:</strong> choose the kind, type the title and date, and click <strong>Add</strong>.</li>
+  <li><strong>From orders you uploaded:</strong> click <strong>Find next dates in orders</strong>. Under Court orders, <strong>Find orders in documents</strong> and <strong>Read directions</strong> pick out what the court told a party to do.</li>
+  <li><strong>From eCourtsIndia:</strong> see below.</li>
+</ul>
+<p>Dates that Vidhi finds wait under <strong>To review</strong> until you approve them. After a hearing, click <strong>Record outcome</strong> and enter the next date. The <strong>Deadline calculator</strong> shows its working. Check the period and the law yourself.</p>
+<figure><img src="diary.png"><figcaption>The Diary tab after a court check. The source and its data here are invented.</figcaption></figure>
+
+<h3>Check court dates with eCourtsIndia</h3>
+<p>eCourtsIndia is a private company, not the court. It charges for each check: about ₹1.65 plus tax at the price listed in December 2026.</p>
+<p>These lines must be in <code>backend\.env</code>. Restart the backend and the worker after you change them.</p>
+<pre>VIDHI_COURT_SOURCE=ecourtsindia
+VIDHI_ECOURTSINDIA_API_KEY=your-key
+VIDHI_COURT_SOURCE_TERMS_REVIEWED_ON=2026-12-26</pre>
+<p>The last line is the date you read their terms of use. To test the key free of charge, run this in the <code>backend</code> folder:</p>
+<pre>.venv\Scripts\python -m app.ecourtsindia</pre>
+<ol>
+  <li>In the matter, enter the <strong>CNR</strong> under <strong>Overview &amp; sharing</strong> and save.</li>
+  <li>In <strong>Diary</strong>, click <strong>Check this matter</strong> to switch checking on.</li>
+  <li>Click <strong>Check now</strong>. It can take up to a minute.</li>
+</ol>
+<p>After that, Vidhi checks the matter once a day <strong>while the worker is running</strong>. Each daily check costs credit. <strong>Stop checking</strong> ends it. To check less often, set the hours in <code>backend\.env</code>; this is once a week:</p>
+<pre>VIDHI_COURT_SOURCE_INTERVAL_HOURS=168</pre>
+<p>Only the CNR is sent to eCourtsIndia, not client names or documents.</p>
+
+<h2 id="today">11. The Today page</h2>
+<p>Start your day here. <strong>Today</strong> shows what is due in every matter you can open, including past hearings that still need an outcome.</p>
+<figure><img src="today.png"><figcaption>Hearings and deadlines across all matters.</figcaption></figure>
+<p><strong>Download calendar (.ics)</strong> gives you a file for Outlook or Google Calendar. It does not update itself. For a calendar that does, use <strong>Calendar subscription</strong> on your Account page; Vidhi must then be reachable from the internet.</p>
+
+<h2 id="more">12. The other pages</h2>
+<table>
+  <tr><th>Page</th><th>Use it to</th></tr>
+  <tr><td>Enquiries</td><td>Record what a new client says, check names for a conflict of interest, and turn the enquiry into a matter.</td></tr>
+  <tr><td>Clients</td><td>Keep client details and see their matters.</td></tr>
+  <tr><td>Legal research</td><td>Search Acts and judgments, and check citations. <strong>The library starts empty.</strong> Someone you make a platform admin has to add the material under Administration. The README explains how.</td></tr>
+  <tr><td>Drafts</td><td>Find every draft and research note in one list.</td></tr>
+  <tr><td>Notifications</td><td>See new court dates, orders and plans that wait for you.</td></tr>
+  <tr><td>Administration</td><td>Invite people, and set AI use, holidays, how long things are kept, and holds. For owners and admins.</td></tr>
+  <tr><td>Your name, top right</td><td>Change your password, set up an authenticator app, and end other sign-ins.</td></tr>
+</table>
+
+<h2 id="share">13. Sharing and safety</h2>
+<h3>Add a colleague</h3>
+<ol>
+  <li>In <strong>Administration</strong>, open <strong>Team</strong>. Enter their e-mail, choose a role and click <strong>Invite</strong>. Send them the link that appears.</li>
+  <li>In the matter, open <strong>Overview &amp; sharing</strong>. Enter their e-mail, choose view, edit or owner, and click <strong>Share</strong>.</li>
+</ol>
+<p>Until you share a matter, a colleague can't see it. Owners and admins of your chambers can see every matter.</p>
+<figure><img src="overview.png"><figcaption>Case details on the left, access on the right.</figcaption></figure>
+<h3>Protect your work</h3>
+<ul>
+  <li>Turn on the <strong>authenticator app</strong> on your Account page.</li>
+  <li><strong>Export matter</strong> saves a copy of one case as a zip file.</li>
+  <li>Back up the whole system before you keep real cases in it. The commands are in <code>docs\RUNBOOK.md</code>.</li>
+  <li>Deleting a matter is permanent. A <strong>hold</strong>, set under Administration, Retention, prevents it.</li>
+  <li>This set-up is for your own computer. Before others use it over a network, follow the production notes in the README and have it security tested.</li>
+</ul>
+
+<h2 id="labels">14. What the labels mean</h2>
+<table>
+  <tr><th>Label</th><th>Meaning</th></tr>
+  <tr><td>suggested</td><td>Vidhi found it. Nobody has checked it.</td></tr>
+  <tr><td>approved</td><td>Someone in your chambers accepted it. It can now be used in drafts.</td></tr>
+  <tr><td>quote found</td><td>The quoted words are on that page. This does not prove that they support the point. Read them.</td></tr>
+  <tr><td>check</td><td>A date or figure does not match the quotation, or a point of law rests only on a case paper.</td></tr>
+  <tr><td>low-confidence</td><td>Little or no text could be read from the page.</td></tr>
+  <tr><td>draft - requires review</td><td>No advocate has approved this document.</td></tr>
+  <tr><td>may be out of date</td><td>The last court check failed or returned an old copy. Look at the court's own list.</td></tr>
+</table>
+
+<h2 id="problems">15. If something goes wrong</h2>
+<table>
+  <tr><th>What you see</th><th>What to do</th></tr>
+  <tr><td>The website doesn't open</td><td>Look at window 3. Start the frontend again and wait for "Ready".</td></tr>
+  <tr><td>You can't sign in, or "Failed to fetch"</td><td>The backend is not running or not reachable. Look at window 1 and open http://localhost:8000/ready.</td></tr>
+  <tr><td>"Address already in use"</td><td>Vidhi may already be running in another window. Close that one first.</td></tr>
+  <tr><td>You are signed out after every restart</td><td>Set <code>VIDHI_JWT_SECRET</code> in <code>backend\.env</code> to a long random text. The README has a command that makes one. You are also signed out after two hours without use.</td></tr>
+  <tr><td>A document stays on "queued"</td><td>Make sure the backend is running, then wait a minute.</td></tr>
+  <tr><td>A document shows "failed"</td><td>Read the reason beside it. Remove any password from the file, then click <strong>Retry</strong> or upload it again.</td></tr>
+  <tr><td>Answers show only passages</td><td>The AI is off or can't be reached. See "Turn on the AI" in section 1.</td></tr>
+  <tr><td>Court check: key not accepted, or credit used up</td><td>Check your eCourtsIndia account. Then test the key as shown in section 10.</td></tr>
+  <tr><td>Court check: does not list this case</td><td>Check the CNR. eCourtsIndia may also not have copied that case yet.</td></tr>
+</table>
+
+</body>
+</html>

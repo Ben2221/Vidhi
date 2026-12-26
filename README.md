@@ -113,20 +113,82 @@ Design choices, following the roadmap:
 
 ## Running locally
 
-Requirements: Python 3.11+ and Node 20+.
+New to Vidhi? Read the [user guide](docs/Vidhi-User-Guide.pdf). It shows how to start it and how to use each page.
 
-### Backend
+Vidhi has three parts. Each runs in its own terminal, and stays open while you work.
+
+| Part | What it does | Address | Needed |
+|---|---|---|---|
+| Backend | API, database, document reading, AI jobs | http://localhost:8000 | Always |
+| Worker | Daily court checks and reminder e-mails | none | For those two |
+| Frontend | The website | http://localhost:3000 | Always |
+
+The database is a SQLite file in `backend/data`, so there is no database server to start. To run everything in containers with PostgreSQL instead, see [Docker Compose](#docker-compose-postgresql-redis-clamav-api-worker-web).
+
+### Set up once
+
+You need Python 3.11+ and Node 20+. Run these from the repository folder.
+
+Windows (PowerShell):
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+cd ..\frontend
+npm install
+```
+
+macOS or Linux:
 
 ```bash
 cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example .env        # then set VIDHI_JWT_SECRET and VIDHI_PLATFORM_ADMINS
-uvicorn app.main:app --reload --port 8000
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
+[ -f .env ] || cp .env.example .env
+cd ../frontend
+npm install
 ```
 
-API docs: http://localhost:8000/docs
+Then set `VIDHI_JWT_SECRET` in `backend/.env`. Without it, everyone is signed out each time the backend restarts. This makes a value:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+### Start all services
+
+Open three terminals in the repository folder. On macOS or Linux, write `.venv/bin/python` in place of `.venv\Scripts\python`.
+
+Terminal 1, backend. It creates or updates the database when it starts:
+
+```powershell
+cd backend
+.venv\Scripts\python -m uvicorn app.main:app --port 8000
+```
+
+Terminal 2, worker. Start it once the backend is running:
+
+```powershell
+cd backend
+.venv\Scripts\python -m app.worker
+```
+
+Terminal 3, frontend:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Open http://localhost:3000 and create a workspace, or load the [demo data](#demo-data-fictional).
+
+- **Check the backend:** http://localhost:8000/ready. The API documentation is at http://localhost:8000/docs.
+- **Stop:** press Ctrl+C in each terminal. Your data stays in `backend/data`.
+- **After changing `backend/.env`:** restart the backend and the worker.
+- **While changing backend code:** add `--reload` to the uvicorn command.
+- **Another API address:** copy `frontend/.env.example` to `frontend/.env.local` and change it there.
 
 ### Platform admins
 
@@ -140,30 +202,19 @@ Listing an address is not enough, because registration does not verify who owns 
 
 ### Claude credentials
 
-AI features call Claude (`claude-opus-5-5`) through the official Anthropic SDK. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`. If Claude Code warns that its own `/login` is expiring, run `/login` first. Otherwise Claude Code may switch to this sign-in, which sends the conversation to the Console organization and bills it there.
+AI features call Claude (`claude-opus-5-5`) through the official Anthropic SDK. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY` in the terminals of the backend and the worker before starting them (it is not read from `.env`). If Claude Code warns that its own `/login` is expiring, run `/login` first. Otherwise Claude Code may switch to this sign-in, which sends the conversation to the Console organization and bills it there.
 
 Without credentials, or with `VIDHI_LLM_PROVIDER=offline`, the app runs in extractive mode with no model calls.
 
 The provider enables the server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). Set `VIDHI_LLM_FALLBACKS=false` if your platform doesn't support it.
 
-### Frontend
-
-```bash
-cd frontend
-npm install
-cp .env.example .env.local   # NEXT_PUBLIC_API_URL=http://localhost:8000/api
-npm run dev
-```
-
-Open http://localhost:3000 and create a workspace.
-
 ### Demo data (fictional)
 
-With the API running:
+With the backend running:
 
-```bash
+```powershell
 cd backend
-python scripts/seed_demo.py
+.venv\Scripts\python scripts\seed_demo.py
 ```
 
 This creates `demo@vidhi-demo.in` / `vidhi-demo-password` and a fictional commercial recovery matter. Its three-page plaint contains a deliberate dispute over a delivery date. All the names in it are invented.
@@ -280,6 +331,7 @@ cd backend && pytest -q          # no network
 VIDHI_TEST_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/vidhi_test pytest -q   # same suite on PostgreSQL (wipes that database; the URL must be a superuser)
 cd frontend && npm run typecheck && npm run build
 cd frontend && npm run test:e2e   # browser tests; starts its own servers and needs Chrome
+cd frontend && npm run guide      # remakes docs/Vidhi-User-Guide.pdf with new pictures of the application
 ```
 
 The tests cover the functional requirements and release gates:
